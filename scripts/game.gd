@@ -9,6 +9,7 @@ var aircraft: GreyboxAircraft
 var hud: CanvasLayer
 var cockpit_camera: Camera3D
 var in_cockpit := false
+var boarding := false
 var smoke_mode := false
 var demo_mode := false
 var generator_charged := false
@@ -26,7 +27,9 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	smoke_mode = "--smoke" in args
 	demo_mode = "--demo" in args
-	if "--walk" in args:
+	if "--board" in args:
+		_run_board_check()
+	elif "--walk" in args:
 		_run_walk_check()
 	elif "--prologue" in args:
 		_run_prologue_check()
@@ -36,16 +39,16 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
-	if smoke_mode or demo_mode:
+	if smoke_mode or demo_mode or boarding:
 		return
 	if not in_cockpit and event.is_action_pressed("interact"):
 		if not _try_world_interact() and player.can_board(aircraft):
-			_enter_cockpit()
+			_start_boarding()
 	elif in_cockpit and event.is_action_pressed("exit_cockpit") and aircraft.can_exit():
-		_exit_cockpit()
+		_start_exit()
 	elif in_cockpit and event.is_action_pressed("battery"):
 		aircraft.toggle_battery()
-	if in_cockpit and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if in_cockpit and not boarding and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cockpit_camera.rotate_y(-event.relative.x * 0.0022)
 		cockpit_camera.rotate_x(-event.relative.y * 0.0022)
 		cockpit_camera.rotation.x = clampf(cockpit_camera.rotation.x, deg_to_rad(-55.0), deg_to_rad(40.0))
@@ -58,7 +61,7 @@ func _process(delta: float) -> void:
 		if charge_left <= 0.0:
 			generator_charged = true
 			_unlock_battery()
-	if in_cockpit and not smoke_mode and not demo_mode:
+	if in_cockpit and not boarding and not smoke_mode and not demo_mode:
 		aircraft.set_pilot_input(
 			Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down"),
 			Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left"),
@@ -72,23 +75,67 @@ func _process(delta: float) -> void:
 
 func _enter_cockpit() -> void:
 	in_cockpit = true
+	boarding = false
 	player.set_active(false)
 	aircraft.set_piloted(true)
+	cockpit_camera.position = Vector3(0, 1.92, 0.5)
 	cockpit_camera.current = true
 	cockpit_camera.rotation = Vector3.ZERO
 
-func _exit_cockpit() -> void:
+func _start_boarding() -> void:
+	boarding = true
+	player.set_active(false)
+	player.camera.current = true
+	var path := [
+		player.camera.global_position,
+		aircraft.door_point() + Vector3(0, 1.45, 0),
+		aircraft.step_point() + Vector3(0, 0.7, 0),
+		aircraft.seat_point(),
+	]
+	await _move_camera_along(path, 1.7)
+	_enter_cockpit()
+
+func _start_exit() -> void:
+	boarding = true
 	in_cockpit = false
 	aircraft.set_piloted(false)
 	aircraft.clear_pilot_input()
-	var exit_pos: Vector3 = aircraft.global_transform * Vector3(1.8, 0.2, 0.4)
-	player.global_position = exit_pos
+	player.camera.current = true
+	var path := [
+		aircraft.seat_point(),
+		aircraft.step_point() + Vector3(0, 0.7, 0),
+		aircraft.door_point() + Vector3(0, 1.45, 0),
+	]
+	await _move_camera_along(path, 1.4)
+	var exit_pos: Vector3 = aircraft.door_point()
+	player.global_position = Vector3(exit_pos.x, aircraft.global_position.y - 0.5, exit_pos.z)
 	player.set_active(true)
 	player.camera.current = true
+	boarding = false
+
+func _move_camera_along(path: Array, duration: float) -> void:
+	var cam := player.camera
+	var elapsed := 0.0
+	while elapsed < duration:
+		var t := elapsed / duration
+		var scaled := t * float(path.size() - 1)
+		var index := mini(int(scaled), path.size() - 2)
+		var local_t := scaled - float(index)
+		cam.global_position = path[index].lerp(path[index + 1], local_t)
+		var look_target: Vector3 = aircraft.global_position + (-aircraft.global_transform.basis.z * 8.0) + Vector3(0, 1.6, 0)
+		var flat := look_target - cam.global_position
+		flat.y = 0.0
+		if flat.length() > 0.2:
+			cam.look_at(cam.global_position + flat.normalized() * 4.0, Vector3.UP)
+		await get_tree().process_frame
+		elapsed += get_process_delta_time()
+	cam.global_position = path[path.size() - 1]
 
 func _update_hud() -> void:
 	var prompt := ""
-	if in_cockpit:
+	if boarding:
+		prompt = "Забираюсь в кабину"
+	elif in_cockpit:
 		if aircraft.can_exit():
 			prompt = "X — выйти из кабины"
 		elif not aircraft.engine_on:
@@ -96,11 +143,26 @@ func _update_hud() -> void:
 	elif not in_cockpit:
 		prompt = _look_prompt()
 		if prompt == "" and player.can_board(aircraft):
-			prompt = "E — сесть в кабину"
+			prompt = "E — залезть в кабину и сесть"
+		elif prompt == "" and player.global_position.distance_to(aircraft.door_point()) < 3.2:
+			prompt = "Подойти к двери кабины"
 	var footer := "В руках: %s" % (player.carried_title if player.carried_id != "" else "пусто")
 	if player.mask_on:
 		footer += "\nПротивогаз надет"
 	hud.show_state(in_cockpit, aircraft, prompt, footer)
+
+func _run_board_check() -> void:
+	await get_tree().process_frame
+	var door := aircraft.door_point()
+	player.global_position = Vector3(door.x, aircraft.global_position.y - 0.45, door.z)
+	await _start_boarding()
+	if in_cockpit and cockpit_camera.current:
+		print("BOARD_OK seated")
+		await get_tree().create_timer(1.2).timeout
+		get_tree().quit(0)
+	else:
+		print("BOARD_FAIL seated=", in_cockpit)
+		get_tree().quit(1)
 
 func _run_walk_check() -> void:
 	var start := player.global_position
@@ -257,7 +319,7 @@ func _spawn_actors() -> void:
 
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
-	cockpit_camera.position = Vector3(0, 2.35, 0.85)
+	cockpit_camera.position = Vector3(0, 1.92, 0.5)
 	cockpit_camera.fov = 70
 	aircraft.add_child(cockpit_camera)
 

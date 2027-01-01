@@ -60,14 +60,17 @@ func look_collider() -> Object:
 		return null
 	return hit.get("collider")
 
-func can_board(aircraft: Node3D) -> bool:
+func can_board(aircraft: GreyboxAircraft) -> bool:
 	if not active:
 		return false
-	var to_plane := aircraft.global_position - global_position
-	if to_plane.length() > 4.2:
+	var door := aircraft.door_point()
+	if global_position.distance_to(door) > 2.4:
 		return false
 	var forward := -camera.global_transform.basis.z
-	return forward.dot(to_plane.normalized()) > 0.35
+	var to_door := door - global_position
+	if to_door.length() < 0.2:
+		return true
+	return forward.dot(to_door.normalized()) > 0.15
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active:

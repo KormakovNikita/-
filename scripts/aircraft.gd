@@ -41,8 +41,66 @@ func _ready() -> void:
 	else:
 		_add_box_mesh(Vector3(0, 0.4, 0), Vector3(1.2, 1.0, 6.0), Color(0.7, 0.68, 0.6))
 	_add_box_collision(Vector3(0, 1.1, 0), Vector3(2.2, 1.6, 8.4))
+	_build_cockpit()
 	floor_snap_length = 0.6
 	up_direction = Vector3.UP
+
+func door_point() -> Vector3:
+	return global_transform * Vector3(2.35, 0.05, 0.55)
+
+func step_point() -> Vector3:
+	return global_transform * Vector3(0.85, 1.05, 0.4)
+
+func seat_point() -> Vector3:
+	return global_transform * Vector3(0, 1.92, 0.5)
+
+func _build_cockpit() -> void:
+	_cockpit_box(Vector3(0, 1.18, 0.32), Vector3(0.92, 0.05, 1.35), Color(0.11, 0.11, 0.1), 0.7)
+	_cockpit_box(Vector3(0, 1.4, 0.58), Vector3(0.46, 0.1, 0.46), Color(0.2, 0.17, 0.14), 0.62)
+	_cockpit_box(Vector3(0, 1.7, 0.8), Vector3(0.46, 0.52, 0.08), Color(0.18, 0.16, 0.13), 0.62)
+	_cockpit_box(Vector3(-0.48, 1.42, 0.28), Vector3(0.04, 0.42, 1.15), Color(0.14, 0.15, 0.14), 0.45)
+	_cockpit_box(Vector3(0.48, 1.42, 0.28), Vector3(0.04, 0.42, 1.15), Color(0.14, 0.15, 0.14), 0.45)
+	_cockpit_box(Vector3(0, 1.46, -0.28), Vector3(0.86, 0.28, 0.07), Color(0.08, 0.09, 0.09), 0.4)
+	for x in [-0.24, 0.0, 0.24]:
+		var gauge := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.07
+		cyl.bottom_radius = 0.07
+		cyl.height = 0.02
+		gauge.mesh = cyl
+		gauge.rotation_degrees.x = 90
+		gauge.position = Vector3(x, 1.48, -0.23)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.08, 0.08, 0.07)
+		mat.emission_enabled = true
+		mat.emission = Color(0.85, 0.62, 0.28)
+		mat.emission_energy_multiplier = 0.7
+		gauge.material_override = mat
+		add_child(gauge)
+	var yoke := MeshInstance3D.new()
+	var yoke_mesh := TorusMesh.new()
+	yoke_mesh.inner_radius = 0.11
+	yoke_mesh.outer_radius = 0.15
+	yoke.mesh = yoke_mesh
+	yoke.position = Vector3(0, 1.4, -0.02)
+	yoke.rotation_degrees.x = 70
+	var yoke_mat := StandardMaterial3D.new()
+	yoke_mat.albedo_color = Color(0.12, 0.12, 0.11)
+	yoke_mat.roughness = 0.4
+	yoke.material_override = yoke_mat
+	add_child(yoke)
+
+func _cockpit_box(pos: Vector3, size: Vector3, color: Color, roughness: float) -> void:
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	mesh_instance.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mesh_instance.material_override = mat
+	add_child(mesh_instance)
 
 func set_piloted(value: bool) -> void:
 	piloted = value
