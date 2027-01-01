@@ -11,6 +11,8 @@ var cockpit_camera: Camera3D
 var in_cockpit := false
 var smoke_mode := false
 var demo_mode := false
+var film_mode := false
+var starter_click := false
 var generator_charged := false
 var charge_left := 0.0
 var items: Array[WorldItem] = []
@@ -28,6 +30,12 @@ func _ready() -> void:
 	demo_mode = "--demo" in args
 	if "--board" in args:
 		_run_board_check()
+	elif "--cabinshot" in args:
+		_run_cabin_shot()
+	elif "--panel" in args:
+		_run_panel_check()
+	elif "--cabinfilm" in args:
+		_run_cabin_film()
 	elif "--walk" in args:
 		_run_walk_check()
 	elif "--prologue" in args:
@@ -47,6 +55,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		_stand_up()
 	elif in_cockpit and event.is_action_pressed("battery"):
 		aircraft.toggle_battery()
+	elif in_cockpit and event.is_action_pressed("interact") and aircraft.panel and aircraft.panel.focus == "master":
+		aircraft.toggle_battery()
+	elif in_cockpit and event is InputEventMouseButton and event.pressed and aircraft.panel:
+		if aircraft.panel.focus == "throttle" and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			aircraft.throttle = clampf(aircraft.throttle + 0.06, 0.0, 1.0)
+		elif aircraft.panel.focus == "throttle" and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			aircraft.throttle = clampf(aircraft.throttle - 0.06, 0.0, 1.0)
+		elif event.button_index == MOUSE_BUTTON_LEFT and aircraft.panel.focus == "master":
+			aircraft.toggle_battery()
+		elif event.button_index == MOUSE_BUTTON_LEFT and aircraft.panel.focus == "brake":
+			aircraft.toggle_parking_brake()
+		elif event.button_index == MOUSE_BUTTON_LEFT and aircraft.panel.focus == "starter":
+			starter_click = true
+	elif in_cockpit and event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		starter_click = false
 	if in_cockpit and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cockpit_camera.rotate_y(-event.relative.x * 0.0022)
 		cockpit_camera.rotate_x(-event.relative.y * 0.0022)
@@ -62,16 +85,26 @@ func _process(delta: float) -> void:
 			_unlock_battery()
 	if not in_cockpit:
 		player.set_cabin_view(player.inside_cabin(aircraft))
-	if in_cockpit and not smoke_mode and not demo_mode:
+	if in_cockpit and not smoke_mode and not demo_mode and not film_mode:
+		if aircraft.panel:
+			aircraft.panel.look_from(cockpit_camera)
+			aircraft.panel.starter_held = Input.is_action_pressed("starter") or starter_click or (aircraft.panel.focus == "starter" and Input.is_action_pressed("interact"))
+		var starter_held := Input.is_action_pressed("starter")
+		if aircraft.panel and aircraft.panel.starter_held:
+			starter_held = true
+		var yaw_right := 0.0 if aircraft.panel and aircraft.panel.focus in ["master", "starter"] else Input.get_action_strength("yaw_right")
 		aircraft.set_pilot_input(
 			Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down"),
 			Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left"),
-			Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left"),
+			yaw_right - Input.get_action_strength("yaw_left"),
 			Input.get_action_strength("throttle_up") - Input.get_action_strength("throttle_down"),
 			Input.is_action_pressed("wheel_brake"),
-			Input.is_action_pressed("starter"),
+			starter_held,
 			delta
 		)
+	elif aircraft.panel and not film_mode:
+		aircraft.panel.starter_held = false
+		aircraft.panel.focus = ""
 	_update_hud()
 
 func _enter_cockpit() -> void:
@@ -81,12 +114,27 @@ func _sit_down() -> void:
 	in_cockpit = true
 	player.set_active(false)
 	aircraft.set_piloted(true)
-	cockpit_camera.position = Vector3(0, 1.92, 0.42)
+	_set_pilot_cushion_visible(false)
+	_frame_cockpit()
 	cockpit_camera.current = true
-	cockpit_camera.rotation = Vector3.ZERO
+
+func _frame_cockpit() -> void:
+	cockpit_camera.position = Vector3(-0.24, 1.58, 0.48)
+	cockpit_camera.fov = 76
+	cockpit_camera.near = 0.035
+	cockpit_camera.rotation = Vector3(deg_to_rad(-12.0), 0.0, 0.0)
+
+func _set_pilot_cushion_visible(shown: bool) -> void:
+	if aircraft.cabin == null:
+		return
+	for node_name in ["PilotPan", "PilotBolsterL", "PilotBolsterR", "PilotWelt"]:
+		var mesh := aircraft.cabin.find_child(node_name, true, false) as MeshInstance3D
+		if mesh:
+			mesh.visible = shown
 
 func _stand_up() -> void:
 	in_cockpit = false
+	_set_pilot_cushion_visible(true)
 	aircraft.set_piloted(false)
 	aircraft.clear_pilot_input()
 	player.global_position = aircraft.stand_point()
@@ -98,10 +146,12 @@ func _stand_up() -> void:
 func _update_hud() -> void:
 	var prompt := ""
 	if in_cockpit:
-		if aircraft.can_exit():
-			prompt = "X — встать с кресла"
-		elif not aircraft.engine_on:
-			prompt = "M — сеть, удерживать B — стартер"
+		if aircraft.panel:
+			prompt = aircraft.panel.prompt()
+		if prompt == "" and aircraft.can_exit():
+			prompt = "Смотреть на тумблер, тягу или штурвал. X — встать"
+		elif prompt == "" and not aircraft.engine_on:
+			prompt = "Посмотреть на тумблер сети и нажать E"
 	else:
 		prompt = _look_prompt()
 		if prompt == "" and player.can_sit(aircraft):
@@ -114,6 +164,150 @@ func _update_hud() -> void:
 	if player.mask_on:
 		footer += "\nПротивогаз надет"
 	hud.show_state(in_cockpit, aircraft, prompt, footer)
+
+func _run_cabin_film() -> void:
+	await get_tree().process_frame
+	film_mode = true
+	_prepare_airworthy()
+	var approach := aircraft.step_approach()
+	player.global_position = Vector3(approach.x + 1.4, aircraft.global_position.y - 0.55, approach.z + 0.8)
+	player.rotation.y = aircraft.rotation.y + PI * 0.5
+	for _i in 220:
+		var local := aircraft.to_local(player.global_position)
+		if local.x < 0.2 and local.y > 1.05:
+			break
+		var target := aircraft.to_global(Vector3(-0.1, local.y, 0.55))
+		var delta := target - player.global_position
+		delta.y = 0.0
+		player.walk_scripted(delta)
+		_face_walk(delta)
+		await get_tree().physics_frame
+	player.walk_scripted(Vector3.ZERO)
+	for _j in 80:
+		if player.can_sit(aircraft):
+			break
+		var seat := aircraft.to_global(Vector3(-0.24, 1.24, 0.55))
+		var to_seat := seat - player.global_position
+		to_seat.y = 0.0
+		player.walk_scripted(to_seat)
+		_face_walk(to_seat)
+		await get_tree().physics_frame
+	player.walk_scripted(Vector3.ZERO)
+	await get_tree().create_timer(0.4).timeout
+	_sit_down()
+	cockpit_camera.look_at(aircraft.to_global(Vector3(0.265, 1.53, -0.14)), Vector3.UP)
+	await get_tree().create_timer(0.7).timeout
+	aircraft.panel.look_from(cockpit_camera)
+	aircraft.toggle_battery()
+	await get_tree().create_timer(0.7).timeout
+	cockpit_camera.look_at(aircraft.to_global(Vector3(0.415, 1.53, -0.14)), Vector3.UP)
+	for _k in 90:
+		aircraft.panel.starter_held = true
+		aircraft.set_pilot_input(0.0, 0.0, 0.0, 0.8, false, true, 1.0 / 60.0)
+		await get_tree().physics_frame
+	aircraft.panel.starter_held = false
+	_frame_cockpit()
+	await get_tree().create_timer(0.4).timeout
+	var elapsed := 0.0
+	while elapsed < 8.0:
+		var dt := get_physics_process_delta_time()
+		if dt <= 0.0:
+			dt = 1.0 / 60.0
+		var pitch := 0.65 if aircraft.airspeed_kmh() > 78.0 else 0.0
+		aircraft.set_pilot_input(pitch, 0.0, 0.0, 1.0, false, false, dt)
+		await get_tree().physics_frame
+		elapsed += dt
+	await get_tree().create_timer(0.6).timeout
+	get_tree().quit(0)
+
+func _run_panel_check() -> void:
+	await get_tree().process_frame
+	smoke_mode = true
+	_prepare_airworthy()
+	_sit_down()
+	await get_tree().process_frame
+	var master := aircraft.to_global(Vector3(0.265, 1.53, -0.14))
+	cockpit_camera.look_at(master, Vector3.UP)
+	aircraft.panel.look_from(cockpit_camera)
+	if aircraft.panel.focus != "master":
+		print("PANEL_FAIL focus=", aircraft.panel.focus)
+		get_tree().quit(1)
+		return
+	aircraft.toggle_battery()
+	if not aircraft.battery_on:
+		print("PANEL_FAIL battery")
+		get_tree().quit(1)
+		return
+	var starter := aircraft.to_global(Vector3(0.415, 1.53, -0.14))
+	cockpit_camera.look_at(starter, Vector3.UP)
+	aircraft.panel.look_from(cockpit_camera)
+	if aircraft.panel.focus != "starter":
+		print("PANEL_FAIL starter focus=", aircraft.panel.focus)
+		get_tree().quit(1)
+		return
+	for _i in 80:
+		aircraft.panel.starter_held = true
+		aircraft.set_pilot_input(0.0, 0.0, 0.0, 0.0, true, true, 1.0 / 60.0)
+		await get_tree().physics_frame
+	if not aircraft.engine_on:
+		print("PANEL_FAIL engine")
+		get_tree().quit(1)
+		return
+	print("PANEL_OK battery_and_starter")
+	get_tree().quit(0)
+
+func _run_cabin_shot() -> void:
+	await get_tree().process_frame
+	player.global_position = Vector3(0, 80.2, 42)
+	player.look_at(Vector3(0, 80.2, 28), Vector3.UP)
+	player.camera.look_at(Vector3(0, 81.6, 28), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_spawn.png")
+	player.global_position = Vector3(6.5, 80.2, 24)
+	player.camera.look_at(Vector3(0, 81.8, 28), Vector3.UP)
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_plane.png")
+	_prepare_airworthy()
+	player.global_position = aircraft.to_global(Vector3(3.05, -0.55, -0.55))
+	var stair_look := aircraft.to_global(Vector3(1.25, 0.42, 0.48))
+	player.look_at(Vector3(stair_look.x, player.global_position.y, stair_look.z), Vector3.UP)
+	player.camera.look_at(stair_look, Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_stairs.png")
+	player.global_position = aircraft.to_global(Vector3(0.02, 1.22, 0.96))
+	player.set_cabin_view(true)
+	var seat_look := aircraft.to_global(Vector3(-0.18, 1.52, -0.16))
+	player.look_at(Vector3(seat_look.x, player.global_position.y, seat_look.z), Vector3.UP)
+	player.camera.look_at(seat_look, Vector3.UP)
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_cabin.png")
+	_sit_down()
+	_frame_cockpit()
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_panel_off.png")
+	aircraft.toggle_battery()
+	aircraft.throttle = 0.45
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_panel_on.png")
+	_frame_cockpit()
+	await get_tree().create_timer(0.2).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_seat.png")
+	cockpit_camera.look_at(aircraft.to_global(Vector3(0.03, 1.40, 0.36)), Vector3.UP)
+	await get_tree().create_timer(0.2).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant.png")
+	cockpit_camera.look_at(aircraft.to_global(Vector3(0.34, 1.50, -0.16)), Vector3.UP)
+	await get_tree().create_timer(0.2).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_switch.png")
+	_frame_cockpit()
+	aircraft.throttle = 0.0
+	await get_tree().create_timer(0.25).timeout
+	cockpit_camera.look_at(aircraft.to_global(Vector3(0.03, 1.40, 0.36)), Vector3.UP)
+	await get_tree().create_timer(0.2).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant_idle.png")
+	aircraft.throttle = 1.0
+	await get_tree().create_timer(0.35).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant_full.png")
+	get_tree().quit(0)
 
 func _run_board_check() -> void:
 	await get_tree().process_frame
@@ -133,13 +327,20 @@ func _run_board_check() -> void:
 		await get_tree().physics_frame
 	player.walk_scripted(Vector3.ZERO)
 	if not climbed or not player.inside_cabin(aircraft):
-		print("BOARD_FAIL climb local=", aircraft.to_local(player.global_position), " inside=", player.inside_cabin(aircraft), " floor=", player.is_on_floor(), " wall=", player.is_on_wall(), " pos=", player.global_position, " aircraft=", aircraft.global_position, " layers=", player.collision_layer, "/", aircraft.collision_layer)
+		var hits := ""
+		for i in player.get_slide_collision_count():
+			var col := player.get_slide_collision(i)
+			var shape_i := col.get_collider_shape_index()
+			var cabin_body := aircraft.get_node("CabinWalk")
+			var shape_node := cabin_body.shape_owner_get_owner(cabin_body.shape_find_owner(shape_i)) as CollisionShape3D
+			hits += " %s n=%s shape=%s pos=%s" % [col.get_collider().name, col.get_normal(), shape_i, shape_node.position if shape_node else Vector3.ZERO]
+		print("BOARD_FAIL climb local=", aircraft.to_local(player.global_position), " inside=", player.inside_cabin(aircraft), " floor=", player.is_on_floor(), " wall=", player.is_on_wall(), " hits=", hits)
 		get_tree().quit(1)
 		return
 	for _j in 90:
 		if player.can_sit(aircraft):
 			break
-		var seat := aircraft.to_global(Vector3(0.0, 1.23, 0.52))
+		var seat := aircraft.to_global(Vector3(-0.24, 1.24, 0.55))
 		var to_seat := seat - player.global_position
 		to_seat.y = 0.0
 		player.walk_scripted(to_seat)
@@ -149,7 +350,7 @@ func _run_board_check() -> void:
 		print("BOARD_FAIL seat local=", aircraft.to_local(player.global_position))
 		get_tree().quit(1)
 		return
-	var seat_look := aircraft.to_global(Vector3(0.0, 1.5, -0.4))
+	var seat_look := aircraft.to_global(Vector3(-0.24, 1.5, -0.4))
 	player.look_at(Vector3(seat_look.x, player.global_position.y, seat_look.z), Vector3.UP)
 	await get_tree().create_timer(0.4).timeout
 	_sit_down()
@@ -281,7 +482,7 @@ func _build_world() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 0.7
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 0.92
+	environment.tonemap_exposure = 0.82
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.38, 0.48, 0.44)
 	environment.fog_density = 0.012
@@ -297,7 +498,7 @@ func _build_world() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-32, 48, 0)
-	sun.light_energy = 1.05
+	sun.light_energy = 0.88
 	sun.light_color = Color(0.86, 0.9, 0.92)
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -318,16 +519,20 @@ func _build_world() -> void:
 
 	_scatter_scenery()
 
-	for i in 11:
+	for i in 18:
 		var mark := MeshInstance3D.new()
 		var mark_mesh := BoxMesh.new()
-		mark_mesh.size = Vector3(0.42, 0.025, 3.6)
+		mark_mesh.size = Vector3(0.38, 0.02, 4.2)
 		mark.mesh = mark_mesh
-		mark.position = Vector3(0, 80.08, 36 - i * 14)
+		mark.position = Vector3(0, 80.09, 42 - i * 16)
 		var mark_mat := StandardMaterial3D.new()
-		mark_mat.albedo_color = Color(0.82, 0.78, 0.62)
+		mark_mat.albedo_color = Color(0.86, 0.82, 0.68)
+		mark_mat.roughness = 0.7
 		mark.material_override = mark_mat
 		add_child(mark)
+	_add_runway_edges()
+	_add_apron()
+	_add_windsock()
 
 func _spawn_actors() -> void:
 	aircraft = AircraftScript.new()
@@ -337,8 +542,9 @@ func _spawn_actors() -> void:
 
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
-	cockpit_camera.position = Vector3(0, 1.92, 0.42)
-	cockpit_camera.fov = 70
+	cockpit_camera.position = Vector3(-0.24, 1.58, 0.48)
+	cockpit_camera.fov = 76
+	cockpit_camera.near = 0.035
 	aircraft.add_child(cockpit_camera)
 
 	player = PlayerScript.new()
@@ -383,12 +589,15 @@ func _build_island() -> void:
 	add_child(body)
 
 	var runway := MeshInstance3D.new()
+	runway.name = "Runway"
 	var runway_mesh := PlaneMesh.new()
-	runway_mesh.size = Vector2(22.0, 420)
+	runway_mesh.size = Vector2(22.0, 460)
 	runway.mesh = runway_mesh
-	runway.position = Vector3(0, 80.06, -70)
+	runway.position = Vector3(0, 80.07, -50)
 	var runway_mat := ShaderMaterial.new()
 	runway_mat.shader = load("res://shaders/runway.gdshader")
+	runway_mat.set_shader_parameter("asphalt_tex", load("res://assets/textures/asphalt_diff.jpg"))
+	runway_mat.set_shader_parameter("asphalt_nor", load("res://assets/textures/asphalt_nor.jpg"))
 	runway.material_override = runway_mat
 	add_child(runway)
 	_add_runway_lights()
@@ -402,8 +611,9 @@ func _island_height(x: float, z: float) -> float:
 		height -= pow((edge - 0.72) / 0.28, 1.35) * 34.0
 	var flat := absf(x) < 18.0 and z > -280.0 and z < 72.0
 	if not flat:
-		height += sin(x * 0.11) * cos(z * 0.07) * 1.6
-		height += sin(x * 0.31 + z * 0.17) * 0.55
+		height += sin(x * 0.11) * cos(z * 0.07) * 2.4
+		height += sin(x * 0.31 + z * 0.17) * 0.85
+		height += sin(x * 0.07 - z * 0.05) * 1.1
 	if edge > 1.0:
 		height = 46.0
 	return height
@@ -447,7 +657,18 @@ func _scatter_scenery() -> void:
 		["res://assets/props/nature/rock_a.gltf", Vector3(22, 80, -8), 1.4, 15.0],
 		["res://assets/props/nature/rock_b.gltf", Vector3(-20, 80, 30), 1.6, 50.0],
 		["res://assets/props/nature/tree_a.gltf", Vector3(-32, 79.4, 48), 2.4, 0.0],
-		["res://assets/props/nature/tree_b.gltf", Vector3(33, 79.2, 8), 0.32, 25.0],
+		["res://assets/props/nature/tree_b.gltf", Vector3(33, 79.2, 8), 1.6, 25.0],
+		["res://assets/props/nature/tree_a.gltf", Vector3(-30, 79.6, 18), 2.0, 40.0],
+		["res://assets/props/nature/tree_b.gltf", Vector3(28, 79.4, 36), 1.45, 10.0],
+		["res://assets/props/nature/tree_a.gltf", Vector3(-36, 79.1, -24), 2.2, 70.0],
+		["res://assets/props/nature/tree_b.gltf", Vector3(31, 79.3, -48), 1.7, 55.0],
+		["res://assets/props/nature/bush.gltf", Vector3(-22, 79.8, 16), 1.5, 20.0],
+		["res://assets/props/nature/bush.gltf", Vector3(23, 79.7, 20), 1.35, 60.0],
+		["res://assets/props/nature/bush.gltf", Vector3(-21, 79.8, -36), 1.4, 15.0],
+		["res://assets/props/nature/rock_a.gltf", Vector3(18, 80, 44), 1.2, 30.0],
+		["res://assets/props/nature/rock_b.gltf", Vector3(-19, 80, -6), 1.3, 80.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(26, 80, 52), 1.1, 25.0],
+		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-29, 80, 38), 1.2, 90.0],
 		["res://assets/props/nature/tree_a.gltf", Vector3(36, 78.6, -70), 2.1, 80.0],
 		["res://assets/props/nature/bush.gltf", Vector3(-26, 79.6, -18), 1.3, 40.0],
 		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.4, 80.0, 58.2), 1.3, 12.0],
@@ -463,19 +684,84 @@ func _scatter_scenery() -> void:
 func _add_runway_lights() -> void:
 	for i in 16:
 		for side in [-11.4, 11.4]:
+			var post := MeshInstance3D.new()
+			var post_mesh := CylinderMesh.new()
+			post_mesh.top_radius = 0.025
+			post_mesh.bottom_radius = 0.03
+			post_mesh.height = 0.28
+			post.mesh = post_mesh
+			post.position = Vector3(side, 80.2, 40 - i * 16)
+			var post_mat := StandardMaterial3D.new()
+			post_mat.albedo_color = Color(0.16, 0.16, 0.15)
+			post_mat.metallic = 0.4
+			post_mat.roughness = 0.45
+			post.material_override = post_mat
+			add_child(post)
 			var lamp := MeshInstance3D.new()
 			var mesh := SphereMesh.new()
-			mesh.radius = 0.09
-			mesh.height = 0.18
+			mesh.radius = 0.055
+			mesh.height = 0.11
 			lamp.mesh = mesh
-			lamp.position = Vector3(side, 80.18, 40 - i * 16)
+			lamp.position = Vector3(side, 80.36, 40 - i * 16)
 			var mat := StandardMaterial3D.new()
 			mat.albedo_color = Color(0.95, 0.78, 0.42)
 			mat.emission_enabled = true
 			mat.emission = Color(0.95, 0.7, 0.32)
-			mat.emission_energy_multiplier = 2.4
+			mat.emission_energy_multiplier = 2.2
 			lamp.material_override = mat
 			add_child(lamp)
+
+func _add_runway_edges() -> void:
+	for side in [-10.4, 10.4]:
+		var edge := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.16, 0.015, 360)
+		edge.mesh = mesh
+		edge.position = Vector3(side, 80.088, -40)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.78, 0.74, 0.6)
+		mat.roughness = 0.72
+		edge.material_override = mat
+		add_child(edge)
+
+func _add_apron() -> void:
+	var line := MeshInstance3D.new()
+	var line_mesh := BoxMesh.new()
+	line_mesh.size = Vector3(0.12, 0.012, 10)
+	line.mesh = line_mesh
+	line.position = Vector3(-4.6, 80.09, 30)
+	var line_mat := StandardMaterial3D.new()
+	line_mat.albedo_color = Color(0.78, 0.62, 0.28)
+	line.material_override = line_mat
+	add_child(line)
+
+func _add_windsock() -> void:
+	var pole := MeshInstance3D.new()
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.03
+	pole_mesh.bottom_radius = 0.04
+	pole_mesh.height = 3.2
+	pole.mesh = pole_mesh
+	pole.position = Vector3(-14.5, 81.7, 18)
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.72, 0.72, 0.68)
+	pole_mat.metallic = 0.35
+	pole_mat.roughness = 0.4
+	pole.material_override = pole_mat
+	add_child(pole)
+	for i in 4:
+		var band := MeshInstance3D.new()
+		var band_mesh := CylinderMesh.new()
+		band_mesh.top_radius = 0.16 - i * 0.025
+		band_mesh.bottom_radius = 0.18 - i * 0.025
+		band_mesh.height = 0.28
+		band.mesh = band_mesh
+		band.rotation_degrees = Vector3(0, 0, 90)
+		band.position = Vector3(-14.15 + i * 0.28, 83.15, 18)
+		var band_mat := StandardMaterial3D.new()
+		band_mat.albedo_color = Color(0.82, 0.28, 0.16) if i % 2 == 0 else Color(0.9, 0.88, 0.8)
+		band.material_override = band_mat
+		add_child(band)
 
 func _restyle_hangar(hangar: Node) -> void:
 	if hangar == null:
@@ -541,6 +827,13 @@ func _static_box(node_name: String, pos: Vector3, size: Vector3, color: Color) -
 	physics_material.bounce = 0.0
 	body.physics_material_override = physics_material
 	add_child(body)
+
+func _face_walk(direction: Vector3) -> void:
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	if flat.length() < 0.05:
+		return
+	player.look_at(player.global_position + flat.normalized(), Vector3.UP)
+	player.camera.rotation = Vector3(deg_to_rad(-12.0), 0.0, 0.0)
 
 func _prepare_airworthy() -> void:
 	aircraft.install_part("wing_kit")

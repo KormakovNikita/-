@@ -12,6 +12,7 @@ var pitch_input := 0.0
 var roll_input := 0.0
 var yaw_input := 0.0
 var brake_on := true
+var parking_brake := true
 
 var speed := 0.0
 var vertical_speed := 0.0
@@ -24,6 +25,8 @@ var battery_installed := false
 var fuel_liters := 0.0
 var departed := false
 var fueled := false
+var cabin: Node3D
+var panel: CabinPanel
 
 const STALL_SPEED := 16.0
 const ROTATE_SPEED := 20.0
@@ -32,20 +35,35 @@ const FUEL_CAPACITY := 80.0
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1
-	var packed := load("res://assets/models/light_aircraft.glb") as PackedScene
+	var packed := load("res://assets/models/light_aircraft_open.glb") as PackedScene
 	if packed:
 		var model := packed.instantiate()
 		model.name = "Airframe"
-		model.scale = Vector3.ONE * 5.6
-		model.rotation_degrees.y = 180.0
-		model.position = Vector3(0, 2.05, 0.2)
 		add_child(model)
-		_cut_entry_door(model)
+		_finish_airframe(model)
 	else:
 		_add_box_mesh(Vector3(0, 0.4, 0), Vector3(1.2, 1.0, 6.0), Color(0.7, 0.68, 0.6))
+	var cabin_packed := load("res://assets/models/cabin_interior.glb") as PackedScene
+	if cabin_packed:
+		cabin = cabin_packed.instantiate() as Node3D
+		cabin.name = "CabinInterior"
+		add_child(cabin)
+		_finish_cabin_materials(cabin)
 	_add_box_collision(Vector3(0, 0.62, 0), Vector3(2.2, 2.64, 8.4))
-	_build_cockpit()
 	_build_walkable_cabin()
+	panel = CabinPanel.new()
+	panel.name = "CabinPanel"
+	add_child(panel)
+	if cabin:
+		panel.bind(cabin, self)
+	var cabin_fill := OmniLight3D.new()
+	cabin_fill.name = "CabinFill"
+	cabin_fill.position = Vector3(-0.05, 2.28, 0.18)
+	cabin_fill.light_color = Color(1.0, 0.9, 0.74)
+	cabin_fill.light_energy = 0.85
+	cabin_fill.omni_range = 2.6
+	cabin_fill.shadow_enabled = false
+	add_child(cabin_fill)
 	floor_snap_length = 0.6
 	up_direction = Vector3.UP
 
@@ -53,16 +71,16 @@ func door_point() -> Vector3:
 	return global_transform * Vector3(2.35, 0.05, 0.55)
 
 func step_approach() -> Vector3:
-	return global_transform * Vector3(2.15, -0.45, 0.55)
+	return global_transform * Vector3(2.15, -0.45, 0.5)
 
 func step_point() -> Vector3:
 	return global_transform * Vector3(1.18, 0.82, 0.55)
 
 func seat_point() -> Vector3:
-	return global_transform * Vector3(0, 1.92, 0.42)
+	return global_transform * Vector3(-0.24, 1.92, 0.52)
 
 func stand_point() -> Vector3:
-	return global_transform * Vector3(-0.02, 1.23, 0.72)
+	return global_transform * Vector3(0.02, 1.24, 0.78)
 
 func _cut_entry_door(model: Node) -> void:
 	var mesh_node := _first_mesh(model)
@@ -111,37 +129,31 @@ func _first_mesh(node: Node) -> MeshInstance3D:
 	return null
 
 func _build_walkable_cabin() -> void:
-	var cabin := AnimatableBody3D.new()
-	cabin.name = "CabinWalk"
-	cabin.collision_layer = 8
-	cabin.collision_mask = 0
-	cabin.sync_to_physics = false
-	add_child(cabin)
-	_cabin_collision(cabin, Vector3(0, 1.18, 0.46), Vector3(1.28, 0.08, 1.36))
-	_cabin_collision(cabin, Vector3(0.78, 1.16, 0.52), Vector3(0.62, 0.1, 0.86))
-	_cabin_collision(cabin, Vector3(-0.7, 2.15, 0.46), Vector3(0.08, 1.9, 1.36))
-	_cabin_collision(cabin, Vector3(0.66, 2.15, 0.0), Vector3(0.08, 1.9, 0.2))
-	_cabin_collision(cabin, Vector3(0.66, 2.15, 1.04), Vector3(0.08, 1.9, 0.2))
-	_cabin_collision(cabin, Vector3(0, 2.15, -0.26), Vector3(1.28, 1.9, 0.08))
-	_cabin_collision(cabin, Vector3(0, 2.15, 1.18), Vector3(1.28, 1.9, 0.08))
-	_cabin_collision(cabin, Vector3(0, 3.24, 0.46), Vector3(1.32, 0.08, 1.4))
-	_cabin_collision(cabin, Vector3(0, 0.55, 0.2), Vector3(1.7, 1.2, 4.2))
-	_cabin_collision(cabin, Vector3(-1.15, 1.15, 0.3), Vector3(0.28, 2.3, 5.4))
-	_cabin_collision(cabin, Vector3(0.94, 1.2, -1.2), Vector3(0.12, 2.4, 2.2))
-	_cabin_collision(cabin, Vector3(0.94, 1.2, 1.95), Vector3(0.12, 2.4, 1.9))
-	_cabin_collision(cabin, Vector3(0, 1.2, -2.35), Vector3(1.7, 2.4, 0.4))
-	_cabin_collision(cabin, Vector3(0, 1.35, 2.7), Vector3(1.5, 2.5, 0.45))
-	_cabin_collision(cabin, Vector3(1.92, -0.4, 0.52), Vector3(0.42, 0.28, 0.7))
-	_cabin_collision(cabin, Vector3(1.58, 0.02, 0.52), Vector3(0.38, 0.28, 0.7))
-	_cabin_collision(cabin, Vector3(1.28, 0.38, 0.52), Vector3(0.36, 0.28, 0.7))
-	_cabin_collision(cabin, Vector3(1.02, 0.74, 0.52), Vector3(0.34, 0.28, 0.7))
-	_step_mesh(Vector3(1.92, -0.4, 0.52), Vector3(0.42, 0.28, 0.7), Color(0.32, 0.33, 0.34))
-	_step_mesh(Vector3(1.58, 0.02, 0.52), Vector3(0.38, 0.28, 0.7), Color(0.28, 0.29, 0.3))
-	_step_mesh(Vector3(1.28, 0.38, 0.52), Vector3(0.36, 0.28, 0.7), Color(0.32, 0.33, 0.34))
-	_step_mesh(Vector3(1.02, 0.74, 0.52), Vector3(0.34, 0.28, 0.7), Color(0.28, 0.29, 0.3))
-	_step_mesh(Vector3(0.78, 1.16, 0.52), Vector3(0.62, 0.1, 0.86), Color(0.24, 0.25, 0.26))
-	_build_door_frame()
-	_build_cabin_shell()
+	var cabin_body := AnimatableBody3D.new()
+	cabin_body.name = "CabinWalk"
+	cabin_body.collision_layer = 8
+	cabin_body.collision_mask = 0
+	cabin_body.sync_to_physics = false
+	add_child(cabin_body)
+	_cabin_collision(cabin_body, Vector3(0.04, 1.16, 0.28), Vector3(1.36, 0.08, 1.7))
+	_cabin_collision(cabin_body, Vector3(0.78, 1.16, 0.5), Vector3(0.7, 0.08, 0.86))
+	_cabin_collision(cabin_body, Vector3(-0.64, 2.05, 0.28), Vector3(0.06, 1.7, 1.55))
+	_cabin_collision(cabin_body, Vector3(0.72, 2.05, -0.36), Vector3(0.05, 1.7, 0.36))
+	_cabin_collision(cabin_body, Vector3(0.72, 2.05, 1.12), Vector3(0.05, 1.7, 0.2))
+	_cabin_collision(cabin_body, Vector3(0, 2.05, -0.5), Vector3(1.2, 1.7, 0.06))
+	_cabin_collision(cabin_body, Vector3(0, 2.05, 1.12), Vector3(1.2, 1.7, 0.06))
+	_cabin_collision(cabin_body, Vector3(0, 3.08, 0.2), Vector3(1.15, 0.06, 1.4))
+	_cabin_collision(cabin_body, Vector3(0, 0.45, 0.2), Vector3(1.15, 1.0, 4.2))
+	_cabin_collision(cabin_body, Vector3(-1.15, 1.15, 0.3), Vector3(0.28, 2.3, 5.4))
+	_cabin_collision(cabin_body, Vector3(1.08, 1.2, -1.25), Vector3(0.1, 2.4, 2.1))
+	_cabin_collision(cabin_body, Vector3(1.08, 1.2, 2.05), Vector3(0.1, 2.4, 1.7))
+	_cabin_collision(cabin_body, Vector3(0, 1.2, -2.35), Vector3(1.7, 2.4, 0.4))
+	_cabin_collision(cabin_body, Vector3(0, 1.35, 2.7), Vector3(1.5, 2.5, 0.45))
+	_cabin_collision(cabin_body, Vector3(1.92, -0.4, 0.5), Vector3(0.42, 0.28, 0.7))
+	_cabin_collision(cabin_body, Vector3(1.58, 0.02, 0.5), Vector3(0.38, 0.28, 0.7))
+	_cabin_collision(cabin_body, Vector3(1.28, 0.38, 0.5), Vector3(0.36, 0.28, 0.7))
+	_cabin_collision(cabin_body, Vector3(1.02, 0.74, 0.5), Vector3(0.34, 0.28, 0.7))
+	_cabin_collision(cabin_body, Vector3(0.86, 1.16, 0.5), Vector3(0.55, 0.08, 0.86))
 
 func _build_cabin_shell() -> void:
 	_cockpit_box(Vector3(0, 1.24, 0.46), Vector3(1.16, 0.04, 1.26), Color(0.1, 0.1, 0.09), 0.82)
@@ -239,6 +251,10 @@ func set_piloted(value: bool) -> void:
 	piloted = value
 	if value:
 		brake_on = true
+		parking_brake = true
+
+func toggle_parking_brake() -> void:
+	parking_brake = not parking_brake
 
 func toggle_battery() -> void:
 	if not battery_installed:
@@ -318,8 +334,10 @@ func set_pilot_input(pitch: float, roll: float, yaw: float, throttle_axis: float
 	pitch_input = pitch
 	roll_input = roll
 	yaw_input = yaw
-	brake_on = brake
 	throttle = clampf(throttle + throttle_axis * delta * 0.55, 0.0, 1.0)
+	if throttle > 0.08 and engine_on:
+		parking_brake = false
+	brake_on = brake or parking_brake
 	var fuel_needed := 0.1 if fueled else 40.0
 	if starter and battery_on and battery_installed and starter_installed and fuel_system_ok and fuel_liters >= fuel_needed and not engine_on:
 		starter_hold += delta
@@ -334,6 +352,10 @@ func clear_pilot_input() -> void:
 	roll_input = 0.0
 	yaw_input = 0.0
 	brake_on = true
+
+func _process(delta: float) -> void:
+	if panel:
+		panel.update_panel(delta)
 
 func _physics_process(delta: float) -> void:
 	if engine_on:
@@ -395,6 +417,192 @@ func _fly(delta: float) -> void:
 		flat = Vector3(0, 0, -1)
 	velocity = flat.normalized() * speed
 	velocity.y = vertical_speed
+
+func _finish_airframe(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		if mesh.mesh:
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i)
+				var mat := StandardMaterial3D.new()
+				if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
+					var painted := source as BaseMaterial3D
+					mat.albedo_texture = painted.albedo_texture
+					mat.albedo_color = Color(0.46, 0.47, 0.44)
+					mat.roughness = 0.56
+					mat.metallic = 0.08
+					if painted.normal_texture:
+						mat.normal_enabled = true
+						mat.normal_texture = painted.normal_texture
+				else:
+					mat.albedo_color = Color(0.13, 0.14, 0.125)
+					mat.roughness = 0.88
+					mat.metallic = 0.0
+				mesh.set_surface_override_material(i, mat)
+	for child in node.get_children():
+		_finish_airframe(child)
+
+func _finish_cabin_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		var node_name := String(node.name)
+		var color := Color(0, 0, 0, 0)
+		var metallic := 0.0
+		var roughness := 0.7
+		if node_name.begins_with("Pilot") or node_name.begins_with("Copilot") or node_name == "Armrest":
+			color = Color(0.36, 0.23, 0.14)
+			roughness = 0.72
+			if "Belt" in node_name:
+				color = Color(0.07, 0.07, 0.065)
+				roughness = 0.58
+			elif "Buckle" in node_name:
+				color = Color(0.66, 0.5, 0.22)
+				metallic = 0.82
+				roughness = 0.26
+			elif "Rail" in node_name or "Base" in node_name or "Post" in node_name:
+				color = Color(0.28, 0.28, 0.26)
+				metallic = 0.72
+				roughness = 0.32
+			elif "Welt" in node_name or "Stitch" in node_name or "Quilt" in node_name or "Bolster" in node_name or "Head" in node_name or "Shoulder" in node_name or "Lumbar" in node_name or "Wing" in node_name or node_name == "Armrest":
+				color = Color(0.18, 0.11, 0.07)
+				roughness = 0.64
+		elif "Glass" in node_name or node_name == "DoorWindow" or node_name == "VisorL" or node_name == "VisorR":
+			color = Color(0.55, 0.68, 0.7, 0.16)
+			roughness = 0.04
+		elif node_name == "DoorLeaf":
+			color = Color(0.18, 0.18, 0.165)
+			roughness = 0.55
+			metallic = 0.1
+		elif node_name == "DoorInner" or node_name == "DoorPocket" or node_name == "DoorOuter":
+			color = Color(0.16, 0.16, 0.145)
+			roughness = 0.7
+		elif node_name == "DoorMap":
+			color = Color(0.14, 0.1, 0.07)
+			roughness = 0.62
+		elif node_name == "DoorStripe":
+			color = Color(0.58, 0.16, 0.12)
+			roughness = 0.42
+		elif node_name.begins_with("Door") and ("Jamb" in node_name or "Header" in node_name or "Sill" in node_name or "Handle" in node_name or "Hinge" in node_name or "Frame" in node_name or "Edge" in node_name or "Seal" in node_name):
+			color = Color(0.32, 0.3, 0.26) if "Seal" not in node_name else Color(0.05, 0.05, 0.046)
+			metallic = 0.45 if "Seal" not in node_name else 0.0
+			roughness = 0.34 if "Seal" not in node_name else 0.86
+		elif node_name.begins_with("Headliner"):
+			color = Color(0.5, 0.47, 0.4)
+			roughness = 0.86
+		elif node_name.begins_with("Left") or node_name.begins_with("Right") or node_name.begins_with("Rear") or node_name.begins_with("Door") or node_name.begins_with("Windshield"):
+			color = Color(0.24, 0.23, 0.2)
+			roughness = 0.78
+			if "Kick" in node_name or "Pocket" in node_name or "Shelf" in node_name:
+				color = Color(0.16, 0.13, 0.1)
+		elif node_name in ["Floor", "SillTrim"]:
+			color = Color(0.09, 0.085, 0.07)
+			roughness = 0.88
+		elif node_name.begins_with("Carpet"):
+			color = Color(0.2, 0.13, 0.08) if node_name == "Carpet" else Color(0.14, 0.09, 0.06)
+			roughness = 0.92
+		elif node_name.contains("Nose") or node_name.ends_with("BoltL") or "Bolt" in node_name:
+			color = Color(0.64, 0.48, 0.22)
+			metallic = 0.8
+			roughness = 0.28
+		elif node_name.contains("Rib"):
+			color = Color(0.18, 0.15, 0.1)
+			roughness = 0.68
+		elif node_name.begins_with("StairStringer"):
+			color = Color(0.42, 0.4, 0.34)
+			metallic = 0.68
+			roughness = 0.3
+		elif node_name.begins_with("StairCheek") or node_name.begins_with("StepRiser") or node_name.begins_with("StepSkirt"):
+			color = Color(0.3, 0.29, 0.25)
+			metallic = 0.48
+			roughness = 0.38
+		elif node_name.begins_with("Step") or node_name.begins_with("Stair") or node_name.begins_with("Tread"):
+			color = Color(0.1, 0.094, 0.08)
+			metallic = 0.08
+			roughness = 0.74
+		elif node_name.begins_with("Handrail") or node_name.begins_with("Midrail") or node_name.begins_with("Rail"):
+			color = Color(0.5, 0.47, 0.4) if "Cap" in node_name or "Joint" in node_name else Color(0.38, 0.36, 0.31)
+			metallic = 0.72
+			roughness = 0.28
+		elif node_name.begins_with("SwitchMaster") and ("Lever" in node_name or "Tip" in node_name):
+			color = Color(0.04, 0.038, 0.034)
+			roughness = 0.7
+		elif node_name == "SwitchMasterStem":
+			color = Color(0.62, 0.6, 0.52)
+			metallic = 0.7
+			roughness = 0.28
+		elif node_name.begins_with("SwitchMaster"):
+			color = Color(0.62, 0.48, 0.22) if "Ring" in node_name else Color(0.12, 0.12, 0.11)
+			metallic = 0.78 if "Ring" in node_name else 0.4
+			roughness = 0.28 if "Ring" in node_name else 0.4
+		elif node_name == "ButtonStarterCap":
+			color = Color(0.62, 0.12, 0.08)
+			roughness = 0.36
+		elif node_name == "ButtonStarterGuard":
+			color = Color(0.42, 0.4, 0.34)
+			metallic = 0.7
+			roughness = 0.3
+		elif node_name.begins_with("Pedal") and "Pad" in node_name:
+			color = Color(0.05, 0.048, 0.044)
+			roughness = 0.86
+		elif node_name.begins_with("NeedleTip"):
+			color = Color(0.72, 0.12, 0.08)
+			roughness = 0.38
+		elif node_name.begins_with("NeedleCap"):
+			color = Color(0.62, 0.48, 0.22)
+			metallic = 0.8
+			roughness = 0.28
+		elif node_name.begins_with("Needle"):
+			color = Color(0.9, 0.82, 0.56)
+			roughness = 0.36
+		elif node_name.begins_with("Yoke") and ("Grip" in node_name or "Horn" in node_name or "Boot" in node_name):
+			color = Color(0.045, 0.04, 0.036)
+			roughness = 0.78
+		elif node_name.begins_with("Yoke") and ("Collar" in node_name or "Button" in node_name):
+			color = Color(0.62, 0.48, 0.22)
+			metallic = 0.8
+			roughness = 0.28
+		elif node_name.begins_with("Yoke"):
+			color = Color(0.4, 0.39, 0.35)
+			metallic = 0.58
+			roughness = 0.32
+		elif node_name == "LeverBrakeKnob":
+			color = Color(0.66, 0.14, 0.09)
+			roughness = 0.4
+		elif node_name.begins_with("Lever") and ("Knob" in node_name or node_name.ends_with("Shaft") or node_name.ends_with("Cap")):
+			color = Color(0.05, 0.048, 0.044) if "Knob" in node_name else Color(0.5, 0.4, 0.18) if node_name.ends_with("Cap") else Color(0.28, 0.28, 0.25)
+			metallic = 0.72 if node_name.ends_with("Cap") or node_name.ends_with("Shaft") else 0.0
+			roughness = 0.8 if "Knob" in node_name else 0.28
+		elif node_name.begins_with("BezelLip") or node_name.begins_with("DashScrew") or node_name == "PanelPlacard" or node_name == "BrakePlacard":
+			color = Color(0.6, 0.46, 0.22)
+			metallic = 0.78
+			roughness = 0.3
+		elif node_name.begins_with("Bezel") or node_name.begins_with("Well"):
+			color = Color(0.34, 0.33, 0.28) if node_name.begins_with("Bezel") else Color(0.08, 0.08, 0.075)
+			metallic = 0.7
+			roughness = 0.32
+		elif node_name.begins_with("Compass") and node_name != "CompassFace" and node_name != "CompassGlass" and node_name != "LiveCompass":
+			color = Color(0.58, 0.44, 0.2) if "Bezel" in node_name or "Lubber" in node_name else Color(0.09, 0.09, 0.08)
+			metallic = 0.76
+			roughness = 0.28
+		elif (node_name.begins_with("Glareshield") and node_name != "GlareshieldPad") or node_name in ["DashBody", "DashLower", "DashBrow", "DashCheekL", "DashCheekR", "DashCompassWell", "Pedestal", "PedestalSideL", "PedestalSideR", "QuadrantPlate", "SwitchPlate"]:
+			color = Color(0.075, 0.078, 0.072)
+			metallic = 0.2
+			roughness = 0.46
+		elif node_name in ["KneePadL", "KneePadR", "GlareshieldPad", "ThrottleSlot"]:
+			color = Color(0.04, 0.038, 0.034)
+			roughness = 0.86
+		if color.a > 0.0:
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = color
+			mat.metallic = metallic
+			mat.roughness = roughness
+			if color.a < 0.99:
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			if node_name.begins_with("StairCheek"):
+				mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mesh.material_override = mat
+	for child in node.get_children():
+		_finish_cabin_materials(child)
 
 func _add_box_mesh(pos: Vector3, size: Vector3, color: Color) -> void:
 	var mesh_instance := MeshInstance3D.new()

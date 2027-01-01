@@ -27,16 +27,21 @@ void vertex() {
 void fragment() {
 	float slope = 1.0 - clamp(world_n.y, 0.0, 1.0);
 	float n = noise(world_pos.xz * 0.045) * 0.65 + noise(world_pos.xz * 0.18) * 0.35;
-	vec3 moss = vec3(0.23, 0.29, 0.22);
-	vec3 dry = vec3(0.36, 0.33, 0.24);
+	vec3 moss = vec3(0.2, 0.27, 0.18);
+	vec3 dry = vec3(0.38, 0.34, 0.22);
+	float patch = noise(world_pos.xz * 0.012);
+	moss = mix(moss, vec3(0.16, 0.22, 0.15), patch);
 	vec3 rock = vec3(0.27, 0.28, 0.27);
 	vec3 cliff = vec3(0.16, 0.17, 0.17);
 	vec3 ground = mix(moss, dry, smoothstep(0.35, 0.75, n));
 	vec3 col = mix(ground, rock, smoothstep(0.18, 0.42, slope));
 	col = mix(col, cliff, smoothstep(0.48, 0.82, slope));
+	float shoulder = 1.0 - smoothstep(12.5, 18.0, abs(world_pos.x));
+	shoulder *= step(-280.0, world_pos.z) * step(world_pos.z, 78.0);
+	col = mix(col, vec3(0.24, 0.23, 0.18), shoulder * 0.55);
 	float runway = 1.0 - smoothstep(9.0, 13.5, abs(world_pos.x));
 	runway *= step(-280.0, world_pos.z) * step(world_pos.z, 78.0);
-	col = mix(col, vec3(0.13, 0.14, 0.14), runway * 0.92);
+	col = mix(col, vec3(0.11, 0.115, 0.12), runway * 0.94);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.88, 0.62, runway);
 	SPECULAR = 0.18;

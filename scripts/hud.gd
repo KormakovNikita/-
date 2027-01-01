@@ -4,13 +4,14 @@ var panel: PanelContainer
 var title: Label
 var body: Label
 var hint: Label
+var reticle: Panel
 
 func _ready() -> void:
 	panel = PanelContainer.new()
 	panel.position = Vector2(24, 22)
-	panel.custom_minimum_size = Vector2(360, 0)
+	panel.custom_minimum_size = Vector2(268, 0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.07, 0.07, 0.72)
+	style.bg_color = Color(0.05, 0.07, 0.07, 0.55)
 	style.border_color = Color(0.86, 0.68, 0.38, 0.55)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(10)
@@ -41,22 +42,50 @@ func _ready() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(hint)
 
+	reticle = Panel.new()
+	reticle.size = Vector2(14, 14)
+	reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reticle.visible = false
+	var ring := StyleBoxFlat.new()
+	ring.bg_color = Color(0, 0, 0, 0)
+	ring.border_color = Color(0.95, 0.86, 0.62, 0.92)
+	ring.set_border_width_all(1)
+	ring.set_corner_radius_all(7)
+	reticle.add_theme_stylebox_override("panel", ring)
+	add_child(reticle)
+	var dot := ColorRect.new()
+	dot.name = "Dot"
+	dot.color = Color(0.95, 0.86, 0.62, 0.95)
+	dot.size = Vector2(3, 3)
+	dot.position = Vector2(5.5, 5.5)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	reticle.add_child(dot)
+
+func _process(_delta: float) -> void:
+	if reticle == null:
+		return
+	var view := get_viewport().get_visible_rect().size
+	reticle.position = view * 0.5 - reticle.size * 0.5
+
 func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String, footer: String = "") -> void:
+	if reticle:
+		reticle.visible = in_cockpit
+		var ring := reticle.get_theme_stylebox("panel") as StyleBoxFlat
+		if ring and aircraft.panel and aircraft.panel.focus != "":
+			ring.border_color = Color(0.98, 0.82, 0.38, 1.0)
+		elif ring:
+			ring.border_color = Color(0.95, 0.86, 0.62, 0.72)
 	if in_cockpit:
-		var engine := "работает" if aircraft.engine_on else "выключен"
-		var battery := "нет" if not aircraft.battery_installed else ("вкл" if aircraft.battery_on else "выкл")
-		title.text = "DEAD ALTITUDE"
-		body.text = "%d км/ч    %d м\nтяга %d%%    топливо %d л\nсеть %s    двигатель %s\n%s" % [
-			int(aircraft.airspeed_kmh()),
-			int(aircraft.altitude_m()),
-			int(aircraft.throttle * 100.0),
-			int(aircraft.fuel_liters),
-			battery,
-			engine,
-			aircraft.missing_summary()
-		]
-		hint.text = prompt if prompt != "" else "Shift/Ctrl — тяга, S — взять штурвал на себя"
+		panel.custom_minimum_size = Vector2(248, 0)
+		panel.position = Vector2(14, 12)
+		title.text = "КАБИНА"
+		var speed := "—" if not aircraft.battery_on else "%d км/ч" % int(aircraft.airspeed_kmh())
+		var alt := "—" if not aircraft.battery_on else "%d м" % int(aircraft.altitude_m())
+		body.text = "%s   %s   тяга %d%%" % [speed, alt, int(aircraft.throttle * 100.0)]
+		hint.text = prompt if prompt != "" else "Смотреть на тумблер, тягу или штурвал. X — встать"
 	else:
+		panel.position = Vector2(24, 22)
+		panel.custom_minimum_size = Vector2(268, 0)
 		title.text = "СТАРТОВЫЙ СЕКТОР"
 		body.text = "%s\n%s" % [footer, aircraft.missing_summary()]
 		hint.text = prompt if prompt != "" else "WASD — ходьба, мышь — обзор, E — действие"

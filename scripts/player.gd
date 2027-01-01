@@ -77,20 +77,21 @@ func walk_scripted(world_dir: Vector3) -> void:
 func set_cabin_view(inside: bool) -> void:
 	if camera == null:
 		return
-	camera.position.y = 1.36 if inside else 1.62
+	camera.position.y = 1.22 if inside else 1.62
+	camera.fov = 68.0 if inside else 75.0
 
 func inside_cabin(aircraft: GreyboxAircraft) -> bool:
 	if not active:
 		return false
 	var local := aircraft.to_local(global_position)
-	return absf(local.x) < 0.58 and local.z > -0.16 and local.z < 1.12 and local.y > 0.95 and local.y < 1.9
+	return absf(local.x) < 0.58 and local.z > -0.2 and local.z < 1.08 and local.y > 1.0 and local.y < 1.9
 
 func can_sit(aircraft: GreyboxAircraft) -> bool:
 	if not inside_cabin(aircraft):
 		return false
 	var local := aircraft.to_local(global_position)
-	var seat := Vector3(0.0, local.y, 0.52)
-	return Vector2(local.x - seat.x, local.z - seat.z).length() < 0.46
+	var seat := Vector3(-0.24, local.y, 0.5)
+	return Vector2(local.x - seat.x, local.z - seat.z).length() < 0.5
 
 func near_steps(aircraft: GreyboxAircraft) -> bool:
 	if not active or inside_cabin(aircraft):
