@@ -199,20 +199,26 @@ func _build_world() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.85
+	environment.ambient_light_energy = 0.7
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_exposure = 0.92
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.46, 0.52, 0.42)
-	environment.fog_density = 0.018
-	environment.fog_sky_affect = 0.35
-	environment.fog_aerial_perspective = 0.4
+	environment.fog_light_color = Color(0.38, 0.48, 0.44)
+	environment.fog_density = 0.012
+	environment.fog_sky_affect = 0.55
+	environment.fog_aerial_perspective = 0.65
+	environment.fog_height = 62.0
+	environment.fog_height_density = 0.18
+	environment.adjustment_enabled = true
+	environment.adjustment_contrast = 1.08
+	environment.adjustment_saturation = 0.86
 	env.environment = environment
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38, 42, 0)
-	sun.light_energy = 1.25
-	sun.light_color = Color(1.0, 0.93, 0.82)
+	sun.rotation_degrees = Vector3(-32, 48, 0)
+	sun.light_energy = 1.05
+	sun.light_color = Color(0.86, 0.9, 0.92)
 	sun.shadow_enabled = true
 	add_child(sun)
 
@@ -220,7 +226,8 @@ func _build_world() -> void:
 	_collision_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6))
 	_collision_box("HangarLeft", Vector3(-11, 84.2, 52), Vector3(0.6, 8.4, 24))
 	_collision_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24))
-	_instance_model("res://assets/models/hangar.glb", Vector3(0, 80.0, 52), Vector3.ONE, 180.0)
+	var hangar := _instance_model("res://assets/models/hangar.glb", Vector3(0, 80.0, 52), Vector3.ONE, 180.0)
+	_restyle_hangar(hangar)
 
 	var hangar_light := OmniLight3D.new()
 	hangar_light.position = Vector3(0, 86.2, 52)
@@ -286,7 +293,9 @@ func _build_island() -> void:
 	body.name = "Island"
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = _triplanar("res://assets/textures/rocky_diff.jpg", "res://assets/textures/rocky_nor.jpg", "res://assets/textures/rocky_rough.jpg", 0.07)
+	var island_mat := ShaderMaterial.new()
+	island_mat.shader = load("res://shaders/island.gdshader")
+	visual.material_override = island_mat
 	body.add_child(visual)
 	var collision := CollisionShape3D.new()
 	collision.shape = mesh.create_trimesh_shape()
@@ -298,10 +307,11 @@ func _build_island() -> void:
 	runway_mesh.size = Vector2(22.0, 420)
 	runway.mesh = runway_mesh
 	runway.position = Vector3(0, 80.06, -70)
-	var runway_mat := _triplanar("res://assets/textures/asphalt_diff.jpg", "res://assets/textures/asphalt_nor.jpg", "", 0.22)
-	runway_mat.albedo_color = Color(0.78, 0.78, 0.74)
+	var runway_mat := ShaderMaterial.new()
+	runway_mat.shader = load("res://shaders/runway.gdshader")
 	runway.material_override = runway_mat
 	add_child(runway)
+	_add_runway_lights()
 
 func _island_height(x: float, z: float) -> float:
 	var nx := x / 62.0
@@ -354,10 +364,12 @@ func _scatter_scenery() -> void:
 		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-34, 79.2, -90), 2.1, 10.0],
 		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(26, 80, 24), 1.4, 40.0],
 		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-24, 80, -60), 1.7, 120.0],
-		["res://assets/props/kenney/rock_large.glb", Vector3(22, 80, -8), 2.4, 15.0],
-		["res://assets/props/kenney/rock_medium.glb", Vector3(-20, 80, 30), 2.2, 50.0],
-		["res://assets/props/kenney/tree_pine.glb", Vector3(-32, 79.4, 48), 3.2, 0.0],
-		["res://assets/props/kenney/tree_oak.glb", Vector3(33, 79.2, 8), 3.0, 25.0],
+		["res://assets/props/nature/rock_a.gltf", Vector3(22, 80, -8), 1.4, 15.0],
+		["res://assets/props/nature/rock_b.gltf", Vector3(-20, 80, 30), 1.6, 50.0],
+		["res://assets/props/nature/tree_a.gltf", Vector3(-32, 79.4, 48), 2.4, 0.0],
+		["res://assets/props/nature/tree_b.gltf", Vector3(33, 79.2, 8), 0.32, 25.0],
+		["res://assets/props/nature/tree_a.gltf", Vector3(36, 78.6, -70), 2.1, 80.0],
+		["res://assets/props/nature/bush.gltf", Vector3(-26, 79.6, -18), 1.3, 40.0],
 		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.4, 80.0, 58.2), 1.3, 12.0],
 		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(7.0, 80.0, 56.4), 1.1, 40.0],
 		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-9.2, 80.0, 57.0), 1.0, 0.0],
@@ -367,6 +379,42 @@ func _scatter_scenery() -> void:
 		var pos: Vector3 = item[1]
 		pos.y = _island_height(pos.x, pos.z)
 		_instance_model(item[0], pos, Vector3.ONE * float(item[2]), float(item[3]))
+
+func _add_runway_lights() -> void:
+	for i in 16:
+		for side in [-11.4, 11.4]:
+			var lamp := MeshInstance3D.new()
+			var mesh := SphereMesh.new()
+			mesh.radius = 0.09
+			mesh.height = 0.18
+			lamp.mesh = mesh
+			lamp.position = Vector3(side, 80.18, 40 - i * 16)
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.95, 0.78, 0.42)
+			mat.emission_enabled = true
+			mat.emission = Color(0.95, 0.7, 0.32)
+			mat.emission_energy_multiplier = 2.4
+			lamp.material_override = mat
+			add_child(lamp)
+
+func _restyle_hangar(hangar: Node) -> void:
+	if hangar == null:
+		return
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.18, 0.2, 0.2)
+	metal.metallic = 0.55
+	metal.roughness = 0.38
+	var floor_mat := StandardMaterial3D.new()
+	floor_mat.albedo_color = Color(0.12, 0.12, 0.11)
+	floor_mat.roughness = 0.7
+	_apply_material(hangar, metal, floor_mat)
+
+func _apply_material(node: Node, metal: Material, floor_mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mesh_node := node as MeshInstance3D
+		mesh_node.material_override = floor_mat if String(node.name).contains("Floor") else metal
+	for child in node.get_children():
+		_apply_material(child, metal, floor_mat)
 
 func _instance_model(path: String, pos: Vector3, scale: Vector3, yaw_deg: float) -> Node3D:
 	var packed := load(path) as PackedScene

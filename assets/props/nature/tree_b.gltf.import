@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cvrayw1q28h1l"
-path="res://.godot/imported/tree_oak.glb-940f840eb952c3e56d584ecc4632113c.scn"
+uid="uid://cxc1s004i3akd"
+path="res://.godot/imported/tree_b.gltf-ff2d79eca237373a18b910cb914a1d70.scn"
 
 [deps]
 
-source_file="res://assets/props/kenney/tree_oak.glb"
-dest_files=["res://.godot/imported/tree_oak.glb-940f840eb952c3e56d584ecc4632113c.scn"]
+source_file="res://assets/props/nature/tree_b.gltf"
+dest_files=["res://.godot/imported/tree_b.gltf-ff2d79eca237373a18b910cb914a1d70.scn"]
 
 [params]
 

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bsb1pbvv4eck6"
-path="res://.godot/imported/rock_medium.glb-edd58acb0efa4e03e4e7298a3a33b0b8.scn"
+uid="uid://qpn6imhbv6p6"
+path="res://.godot/imported/rock_b.gltf-c49245cec8e0393f48f859769fcb37c1.scn"
 
 [deps]
 
-source_file="res://assets/props/kenney/rock_medium.glb"
-dest_files=["res://.godot/imported/rock_medium.glb-edd58acb0efa4e03e4e7298a3a33b0b8.scn"]
+source_file="res://assets/props/nature/rock_b.gltf"
+dest_files=["res://.godot/imported/rock_b.gltf-c49245cec8e0393f48f859769fcb37c1.scn"]
 
 [params]
 
