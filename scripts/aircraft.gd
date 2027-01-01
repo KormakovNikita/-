@@ -23,22 +23,25 @@ var starter_installed := false
 var battery_installed := false
 var fuel_liters := 0.0
 var departed := false
+var fueled := false
 
 const STALL_SPEED := 16.0
 const ROTATE_SPEED := 20.0
 const FUEL_CAPACITY := 80.0
 
 func _ready() -> void:
-	_add_box_mesh(Vector3(0, 0.15, 0.1), Vector3(1.15, 1.05, 6.4), Color(0.55, 0.42, 0.28))
-	_add_box_mesh(Vector3(0, 0.35, -0.2), Vector3(9.6, 0.16, 1.7), Color(0.5, 0.38, 0.25))
-	_add_box_mesh(Vector3(0, 0.85, 2.7), Vector3(0.12, 1.3, 1.1), Color(0.48, 0.36, 0.24))
-	_add_box_mesh(Vector3(0, 0.55, 2.85), Vector3(3.2, 0.1, 0.7), Color(0.48, 0.36, 0.24))
-	_add_box_mesh(Vector3(0, 0.35, -2.85), Vector3(0.7, 0.45, 0.8), Color(0.2, 0.2, 0.22))
-	_add_gear(Vector3(-0.85, -0.55, 0.3))
-	_add_gear(Vector3(0.85, -0.55, 0.3))
-	_add_gear(Vector3(0, -0.5, 2.5))
-	_add_box_collision(Vector3(0, 0.05, 0.1), Vector3(1.3, 1.15, 6.4))
-	floor_snap_length = 0.4
+	var packed := load("res://assets/models/light_aircraft.glb") as PackedScene
+	if packed:
+		var model := packed.instantiate()
+		model.name = "Airframe"
+		model.scale = Vector3.ONE * 5.6
+		model.rotation_degrees.y = 180.0
+		model.position = Vector3(0, 2.05, 0.2)
+		add_child(model)
+	else:
+		_add_box_mesh(Vector3(0, 0.4, 0), Vector3(1.2, 1.0, 6.0), Color(0.7, 0.68, 0.6))
+	_add_box_collision(Vector3(0, 1.1, 0), Vector3(2.2, 1.6, 8.4))
+	floor_snap_length = 0.6
 	up_direction = Vector3.UP
 
 func set_piloted(value: bool) -> void:
@@ -84,6 +87,8 @@ func add_fuel(liters: float) -> float:
 	var free := FUEL_CAPACITY - fuel_liters
 	var added := minf(liters, free)
 	fuel_liters += added
+	if fuel_liters >= 40.0:
+		fueled = true
 	return added
 
 func is_airworthy() -> bool:
@@ -101,7 +106,7 @@ func missing_summary() -> String:
 		missing.append("стартер")
 	if not battery_installed:
 		missing.append("АКБ")
-	if not departed and fuel_liters < 40.0:
+	if not fueled and fuel_liters < 40.0:
 		missing.append("топливо %d/40 л" % int(fuel_liters))
 	elif departed and fuel_liters <= 0.0:
 		missing.append("бак пуст")
@@ -124,7 +129,7 @@ func set_pilot_input(pitch: float, roll: float, yaw: float, throttle_axis: float
 	yaw_input = yaw
 	brake_on = brake
 	throttle = clampf(throttle + throttle_axis * delta * 0.55, 0.0, 1.0)
-	var fuel_needed := 0.1 if departed else 40.0
+	var fuel_needed := 0.1 if fueled else 40.0
 	if starter and battery_on and battery_installed and starter_installed and fuel_system_ok and fuel_liters >= fuel_needed and not engine_on:
 		starter_hold += delta
 		if starter_hold >= 1.1:

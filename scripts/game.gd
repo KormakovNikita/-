@@ -192,60 +192,53 @@ func _run_scripted_flight() -> void:
 func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.42, 0.48, 0.46)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.45, 0.48, 0.46)
-	environment.ambient_light_energy = 0.7
+	var sky := Sky.new()
+	var sky_mat := PanoramaSkyMaterial.new()
+	sky_mat.panorama = load("res://assets/hdri/sky.hdr")
+	sky.sky_material = sky_mat
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_energy = 0.85
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.38, 0.46, 0.4)
-	environment.fog_density = 0.012
-	environment.fog_sky_affect = 0.4
+	environment.fog_light_color = Color(0.46, 0.52, 0.42)
+	environment.fog_density = 0.018
+	environment.fog_sky_affect = 0.35
+	environment.fog_aerial_perspective = 0.4
 	env.environment = environment
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_energy = 1.15
+	sun.rotation_degrees = Vector3(-38, 42, 0)
+	sun.light_energy = 1.25
+	sun.light_color = Color(1.0, 0.93, 0.82)
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	_static_box("Plateau", Vector3(0, 78.5, -40), Vector3(96, 3, 520), Color(0.33, 0.34, 0.32))
-	_static_box("Runway", Vector3(0, 80.02, -40), Vector3(16, 0.04, 280), Color(0.16, 0.16, 0.15))
-	_static_box("HangarFloor", Vector3(0, 80.03, 52), Vector3(22, 0.05, 24), Color(0.28, 0.27, 0.25))
-	_static_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6), Color(0.55, 0.5, 0.42))
-	_static_box("HangarLeft", Vector3(-11, 84.2, 52), Vector3(0.6, 8.4, 24), Color(0.5, 0.46, 0.4))
-	_static_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24), Color(0.5, 0.46, 0.4))
-	_static_box("HangarRoof", Vector3(0, 88.5, 52), Vector3(23, 0.4, 25), Color(0.42, 0.4, 0.36))
+	_build_island()
+	_collision_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6))
+	_collision_box("HangarLeft", Vector3(-11, 84.2, 52), Vector3(0.6, 8.4, 24))
+	_collision_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24))
+	_instance_model("res://assets/models/hangar.glb", Vector3(0, 80.0, 52), Vector3.ONE, 180.0)
+
 	var hangar_light := OmniLight3D.new()
-	hangar_light.position = Vector3(0, 86.5, 52)
-	hangar_light.light_energy = 3.2
-	hangar_light.omni_range = 28.0
-	hangar_light.light_color = Color(1.0, 0.86, 0.62)
+	hangar_light.position = Vector3(0, 86.2, 52)
+	hangar_light.light_energy = 2.6
+	hangar_light.omni_range = 26.0
+	hangar_light.light_color = Color(1.0, 0.82, 0.55)
 	add_child(hangar_light)
-	_static_box("CrateA", Vector3(-7.5, 80.7, 58), Vector3(1.6, 1.4, 1.6), Color(0.42, 0.32, 0.2))
-	_static_box("CrateB", Vector3(7.2, 80.55, 56), Vector3(1.2, 1.1, 2.2), Color(0.4, 0.3, 0.18))
 
-	var fog := MeshInstance3D.new()
-	var fog_mesh := BoxMesh.new()
-	fog_mesh.size = Vector3(900, 36, 900)
-	fog.mesh = fog_mesh
-	fog.position = Vector3(0, 58, -40)
-	var fog_mat := StandardMaterial3D.new()
-	fog_mat.albedo_color = Color(0.45, 0.55, 0.42, 0.72)
-	fog_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fog_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fog.material_override = fog_mat
-	add_child(fog)
+	_scatter_scenery()
 
-	for i in 9:
+	for i in 11:
 		var mark := MeshInstance3D.new()
 		var mark_mesh := BoxMesh.new()
-		mark_mesh.size = Vector3(0.45, 0.03, 4.0)
+		mark_mesh.size = Vector3(0.42, 0.025, 3.6)
 		mark.mesh = mark_mesh
-		mark.position = Vector3(0, 80.06, 40 - i * 12)
+		mark.position = Vector3(0, 80.08, 36 - i * 14)
 		var mark_mat := StandardMaterial3D.new()
-		mark_mat.albedo_color = Color(0.75, 0.72, 0.55)
+		mark_mat.albedo_color = Color(0.82, 0.78, 0.62)
 		mark.material_override = mark_mat
 		add_child(mark)
 
@@ -257,15 +250,145 @@ func _spawn_actors() -> void:
 
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
-	cockpit_camera.position = Vector3(0, 1.45, 0.55)
+	cockpit_camera.position = Vector3(0, 2.35, 0.85)
 	cockpit_camera.fov = 70
 	aircraft.add_child(cockpit_camera)
 
 	player = PlayerScript.new()
 	player.name = "Player"
-	player.position = Vector3(-3.5, 80.1, 54)
+	player.position = Vector3(0, 80.2, 47)
 	add_child(player)
 	player.camera.current = true
+
+func _build_island() -> void:
+	var width := 97
+	var depth := 161
+	var heights := PackedFloat32Array()
+	heights.resize(width * depth)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z_i in depth:
+		for x_i in width:
+			var x := (x_i - width / 2) * 1.6
+			var z := (z_i - depth / 2) * 3.4 - 40.0
+			heights[z_i * width + x_i] = _island_height(x, z)
+	for z_i in depth - 1:
+		for x_i in width - 1:
+			var p00 := _island_point(x_i, z_i, width, heights)
+			var p10 := _island_point(x_i + 1, z_i, width, heights)
+			var p01 := _island_point(x_i, z_i + 1, width, heights)
+			var p11 := _island_point(x_i + 1, z_i + 1, width, heights)
+			_add_tri(st, p00, p10, p11)
+			_add_tri(st, p00, p11, p01)
+	st.generate_normals()
+	var mesh := st.commit()
+	var body := StaticBody3D.new()
+	body.name = "Island"
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	visual.material_override = _triplanar("res://assets/textures/rocky_diff.jpg", "res://assets/textures/rocky_nor.jpg", "res://assets/textures/rocky_rough.jpg", 0.07)
+	body.add_child(visual)
+	var collision := CollisionShape3D.new()
+	collision.shape = mesh.create_trimesh_shape()
+	body.add_child(collision)
+	add_child(body)
+
+	var runway := MeshInstance3D.new()
+	var runway_mesh := PlaneMesh.new()
+	runway_mesh.size = Vector2(22.0, 420)
+	runway.mesh = runway_mesh
+	runway.position = Vector3(0, 80.06, -70)
+	var runway_mat := _triplanar("res://assets/textures/asphalt_diff.jpg", "res://assets/textures/asphalt_nor.jpg", "", 0.22)
+	runway_mat.albedo_color = Color(0.78, 0.78, 0.74)
+	runway.material_override = runway_mat
+	add_child(runway)
+
+func _island_height(x: float, z: float) -> float:
+	var nx := x / 62.0
+	var nz := (z + 40.0) / 250.0
+	var edge := sqrt(nx * nx + nz * nz)
+	var height := 80.0
+	if edge > 0.72:
+		height -= pow((edge - 0.72) / 0.28, 1.35) * 34.0
+	var flat := absf(x) < 18.0 and z > -280.0 and z < 72.0
+	if not flat:
+		height += sin(x * 0.11) * cos(z * 0.07) * 1.6
+		height += sin(x * 0.31 + z * 0.17) * 0.55
+	if edge > 1.0:
+		height = 46.0
+	return height
+
+func _island_point(x_i: int, z_i: int, width: int, heights: PackedFloat32Array) -> Vector3:
+	var depth := heights.size() / width
+	var x := (x_i - width / 2) * 1.6
+	var z := (z_i - depth / 2) * 3.4 - 40.0
+	return Vector3(x, heights[z_i * width + x_i], z)
+
+func _add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	st.set_uv(Vector2(a.x, a.z) * 0.05)
+	st.add_vertex(a)
+	st.set_uv(Vector2(b.x, b.z) * 0.05)
+	st.add_vertex(b)
+	st.set_uv(Vector2(c.x, c.z) * 0.05)
+	st.add_vertex(c)
+
+func _triplanar(diff_path: String, nor_path: String, rough_path: String, uv_scale: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load(diff_path)
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if nor_path != "":
+		mat.normal_enabled = true
+		mat.normal_texture = load(nor_path)
+	if rough_path != "":
+		mat.roughness_texture = load(rough_path)
+	else:
+		mat.roughness = 0.86
+	return mat
+
+func _scatter_scenery() -> void:
+	var placements := [
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-28, 80, 10), 1.6, 20.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(30, 80, -30), 1.3, 70.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-34, 79.2, -90), 2.1, 10.0],
+		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(26, 80, 24), 1.4, 40.0],
+		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-24, 80, -60), 1.7, 120.0],
+		["res://assets/props/kenney/rock_large.glb", Vector3(22, 80, -8), 2.4, 15.0],
+		["res://assets/props/kenney/rock_medium.glb", Vector3(-20, 80, 30), 2.2, 50.0],
+		["res://assets/props/kenney/tree_pine.glb", Vector3(-32, 79.4, 48), 3.2, 0.0],
+		["res://assets/props/kenney/tree_oak.glb", Vector3(33, 79.2, 8), 3.0, 25.0],
+		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.4, 80.0, 58.2), 1.3, 12.0],
+		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(7.0, 80.0, 56.4), 1.1, 40.0],
+		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-9.2, 80.0, 57.0), 1.0, 0.0],
+		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-13.2, 80.0, 9.2), 1.0, 30.0],
+	]
+	for item in placements:
+		var pos: Vector3 = item[1]
+		pos.y = _island_height(pos.x, pos.z)
+		_instance_model(item[0], pos, Vector3.ONE * float(item[2]), float(item[3]))
+
+func _instance_model(path: String, pos: Vector3, scale: Vector3, yaw_deg: float) -> Node3D:
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var node := packed.instantiate() as Node3D
+	node.position = pos
+	node.scale = scale
+	node.rotation_degrees.y = yaw_deg
+	add_child(node)
+	return node
+
+func _collision_box(node_name: String, pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
 
 func _static_box(node_name: String, pos: Vector3, size: Vector3, color: Color) -> void:
 	var body := StaticBody3D.new()
@@ -300,10 +423,12 @@ func _prepare_airworthy() -> void:
 	aircraft.add_fuel(40.0)
 
 func _spawn_repair_route() -> void:
-	_static_box("Workbench", Vector3(-7.2, 80.55, 60.5), Vector3(2.4, 1.0, 1.1), Color(0.36, 0.28, 0.18))
-	_static_box("FuelTruck", Vector3(-14.0, 81.0, 8.0), Vector3(3.4, 1.8, 1.6), Color(0.4, 0.22, 0.16))
-	_static_box("Generator", Vector3(-8.2, 80.7, 49.5), Vector3(1.4, 1.3, 1.1), Color(0.25, 0.32, 0.28))
-	_static_box("FogCrate", Vector3(40.5, 80.45, -22.0), Vector3(1.6, 0.8, 1.2), Color(0.3, 0.34, 0.28))
+	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.2, 80.0, 60.5), Vector3.ONE * 1.6, 8.0)
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-14.4, 80.0, 8.4), Vector3.ONE, 0.0)
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-13.3, 80.0, 7.4), Vector3.ONE, 25.0)
+	_collision_box("Generator", Vector3(-8.2, 80.7, 49.5), Vector3(1.4, 1.3, 1.1))
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-8.2, 80.0, 49.5), Vector3.ONE * 1.15, 0.0)
+	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(40.5, 80.0, -22.0), Vector3.ONE * 1.2, 18.0)
 	_add_item("wing_kit", "листы и заклёпки", Vector3(-7.2, 81.25, 60.5), Vector3(0.8, 0.25, 0.5), Color(0.7, 0.72, 0.68))
 	_add_item("gear_kit", "пружина и покрышка", Vector3(9.5, 80.45, 18.0), Vector3(0.7, 0.45, 0.7), Color(0.15, 0.15, 0.16))
 	_add_item("fuel_kit", "шланг и фильтр", Vector3(-14.0, 82.1, 8.0), Vector3(0.7, 0.3, 0.4), Color(0.2, 0.35, 0.55))

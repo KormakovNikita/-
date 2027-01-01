@@ -29,6 +29,7 @@ func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.25, 0.28, 0.3)
 	body_mesh.material_override = mat
+	body_mesh.visible = false
 	add_child(body_mesh)
 
 	camera = Camera3D.new()
