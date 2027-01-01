@@ -1,0 +1,550 @@
+extends Node3D
+
+const PlayerScript := preload("res://scripts/player.gd")
+const AircraftScript := preload("res://scripts/aircraft.gd")
+const HudScript := preload("res://scripts/hud.gd")
+
+var player: GreyboxPlayer
+var aircraft: GreyboxAircraft
+var hud: CanvasLayer
+var cockpit_camera: Camera3D
+var in_cockpit := false
+var smoke_mode := false
+var demo_mode := false
+var generator_charged := false
+var charge_left := 0.0
+var items: Array[WorldItem] = []
+
+func _ready() -> void:
+	_ensure_inputs()
+	_build_world()
+	_spawn_actors()
+	_spawn_repair_route()
+	hud = HudScript.new()
+	add_child(hud)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var args := OS.get_cmdline_user_args()
+	smoke_mode = "--smoke" in args
+	demo_mode = "--demo" in args
+	if "--walk" in args:
+		_run_walk_check()
+	elif "--prologue" in args:
+		_run_prologue_check()
+	elif smoke_mode or demo_mode:
+		_run_scripted_flight()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+	if smoke_mode or demo_mode:
+		return
+	if not in_cockpit and event.is_action_pressed("interact"):
+		if not _try_world_interact() and player.can_board(aircraft):
+			_enter_cockpit()
+	elif in_cockpit and event.is_action_pressed("exit_cockpit") and aircraft.can_exit():
+		_exit_cockpit()
+	elif in_cockpit and event.is_action_pressed("battery"):
+		aircraft.toggle_battery()
+	if in_cockpit and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		cockpit_camera.rotate_y(-event.relative.x * 0.0022)
+		cockpit_camera.rotate_x(-event.relative.y * 0.0022)
+		cockpit_camera.rotation.x = clampf(cockpit_camera.rotation.x, deg_to_rad(-55.0), deg_to_rad(40.0))
+		cockpit_camera.rotation.y = clampf(cockpit_camera.rotation.y, deg_to_rad(-110.0), deg_to_rad(110.0))
+		cockpit_camera.rotation.z = 0.0
+
+func _process(delta: float) -> void:
+	if charge_left > 0.0:
+		charge_left = maxf(charge_left - delta, 0.0)
+		if charge_left <= 0.0:
+			generator_charged = true
+			_unlock_battery()
+	if in_cockpit and not smoke_mode and not demo_mode:
+		aircraft.set_pilot_input(
+			Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down"),
+			Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left"),
+			Input.get_action_strength("yaw_right") - Input.get_action_strength("yaw_left"),
+			Input.get_action_strength("throttle_up") - Input.get_action_strength("throttle_down"),
+			Input.is_action_pressed("wheel_brake"),
+			Input.is_action_pressed("starter"),
+			delta
+		)
+	_update_hud()
+
+func _enter_cockpit() -> void:
+	in_cockpit = true
+	player.set_active(false)
+	aircraft.set_piloted(true)
+	cockpit_camera.current = true
+	cockpit_camera.rotation = Vector3.ZERO
+
+func _exit_cockpit() -> void:
+	in_cockpit = false
+	aircraft.set_piloted(false)
+	aircraft.clear_pilot_input()
+	var exit_pos: Vector3 = aircraft.global_transform * Vector3(1.8, 0.2, 0.4)
+	player.global_position = exit_pos
+	player.set_active(true)
+	player.camera.current = true
+
+func _update_hud() -> void:
+	var prompt := ""
+	if in_cockpit:
+		if aircraft.can_exit():
+			prompt = "X — выйти из кабины"
+		elif not aircraft.engine_on:
+			prompt = "M — сеть, удерживать B — стартер"
+	elif not in_cockpit:
+		prompt = _look_prompt()
+		if prompt == "" and player.can_board(aircraft):
+			prompt = "E — сесть в кабину"
+	var footer := "В руках: %s" % (player.carried_title if player.carried_id != "" else "пусто")
+	if player.mask_on:
+		footer += "\nПротивогаз надет"
+	hud.show_state(in_cockpit, aircraft, prompt, footer)
+
+func _run_walk_check() -> void:
+	var start := player.global_position
+	for _i in 90:
+		player.velocity = Vector3(0, 0, -4.6)
+		player.move_and_slide()
+		await get_tree().physics_frame
+	var moved := start.distance_to(player.global_position)
+	if moved > 4.0 and player.is_on_floor():
+		print("WALK_OK moved=", moved)
+		get_tree().quit(0)
+	else:
+		print("WALK_FAIL moved=", moved, " on_floor=", player.is_on_floor(), " pos=", player.global_position)
+		get_tree().quit(1)
+
+func _run_prologue_check() -> void:
+	await get_tree().process_frame
+	player.global_position = aircraft.global_transform * Vector3(1.7, 0.1, 0.2)
+	_enter_cockpit()
+	aircraft.toggle_battery()
+	aircraft.battery_on = true
+	for _i in 90:
+		aircraft.set_pilot_input(0.0, 0.0, 0.0, 1.0, false, true, 1.0 / 60.0)
+		await get_tree().physics_frame
+	if aircraft.engine_on or aircraft.is_airworthy():
+		print("PROLOGUE_FAIL engine started before repair")
+		get_tree().quit(1)
+		return
+	_prepare_airworthy()
+	if not aircraft.is_airworthy():
+		print("PROLOGUE_FAIL prepare did not finish ", aircraft.missing_summary())
+		get_tree().quit(1)
+		return
+	print("PROLOGUE_OK blocked_until_repair")
+	get_tree().quit(0)
+
+func _run_scripted_flight() -> void:
+	await get_tree().process_frame
+	player.global_position = aircraft.global_transform * Vector3(1.7, 0.1, 0.2)
+	_prepare_airworthy()
+	_enter_cockpit()
+	aircraft.toggle_battery()
+	var elapsed := 0.0
+	var airborne := false
+	var landed := false
+	var takeoff_alt: float = aircraft.global_position.y
+	while elapsed < 28.0:
+		var dt := get_physics_process_delta_time()
+		if dt <= 0.0:
+			dt = 1.0 / 60.0
+		var speed_kmh: float = aircraft.airspeed_kmh()
+		var alt: float = aircraft.global_position.y
+		var pitch := 0.0
+		var throttle_axis := 1.0
+		var brake := false
+		var starter: bool = not aircraft.engine_on
+		if aircraft.engine_on and speed_kmh > 78.0 and alt < takeoff_alt + 18.0:
+			pitch = 0.7
+		if alt > takeoff_alt + 8.0:
+			airborne = true
+			pitch = 0.08
+			throttle_axis = -0.2
+		if airborne and elapsed > 10.0:
+			pitch = -0.45 if alt > takeoff_alt + 3.0 else 0.15
+			throttle_axis = -1.0
+			if not aircraft.airborne and alt <= takeoff_alt + 2.0:
+				brake = true
+				throttle_axis = -1.0
+				if aircraft.speed < 1.2:
+					landed = true
+					break
+		aircraft.set_pilot_input(pitch, 0.0, 0.0, throttle_axis, brake, starter, dt)
+		await get_tree().physics_frame
+		elapsed += dt
+	if smoke_mode:
+		if airborne and landed:
+			print("SMOKE_OK airborne_and_landed alt_peak_check")
+			get_tree().quit(0)
+		elif airborne:
+			print("SMOKE_FAIL landed=", landed, " alt=", aircraft.global_position.y, " speed=", aircraft.airspeed_kmh(), " pos=", aircraft.global_position, " airborne=", aircraft.airborne)
+			get_tree().quit(1)
+		else:
+			print("SMOKE_FAIL no_takeoff alt=", aircraft.global_position.y, " speed=", aircraft.airspeed_kmh(), " engine=", aircraft.engine_on)
+			get_tree().quit(1)
+	elif demo_mode:
+		await get_tree().create_timer(1.5).timeout
+		get_tree().quit(0)
+
+func _build_world() -> void:
+	var env := WorldEnvironment.new()
+	var environment := Environment.new()
+	var sky := Sky.new()
+	var sky_mat := PanoramaSkyMaterial.new()
+	sky_mat.panorama = load("res://assets/hdri/sky.hdr")
+	sky.sky_material = sky_mat
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_energy = 0.85
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.46, 0.52, 0.42)
+	environment.fog_density = 0.018
+	environment.fog_sky_affect = 0.35
+	environment.fog_aerial_perspective = 0.4
+	env.environment = environment
+	add_child(env)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38, 42, 0)
+	sun.light_energy = 1.25
+	sun.light_color = Color(1.0, 0.93, 0.82)
+	sun.shadow_enabled = true
+	add_child(sun)
+
+	_build_island()
+	_collision_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6))
+	_collision_box("HangarLeft", Vector3(-11, 84.2, 52), Vector3(0.6, 8.4, 24))
+	_collision_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24))
+	_instance_model("res://assets/models/hangar.glb", Vector3(0, 80.0, 52), Vector3.ONE, 180.0)
+
+	var hangar_light := OmniLight3D.new()
+	hangar_light.position = Vector3(0, 86.2, 52)
+	hangar_light.light_energy = 2.6
+	hangar_light.omni_range = 26.0
+	hangar_light.light_color = Color(1.0, 0.82, 0.55)
+	add_child(hangar_light)
+
+	_scatter_scenery()
+
+	for i in 11:
+		var mark := MeshInstance3D.new()
+		var mark_mesh := BoxMesh.new()
+		mark_mesh.size = Vector3(0.42, 0.025, 3.6)
+		mark.mesh = mark_mesh
+		mark.position = Vector3(0, 80.08, 36 - i * 14)
+		var mark_mat := StandardMaterial3D.new()
+		mark_mat.albedo_color = Color(0.82, 0.78, 0.62)
+		mark.material_override = mark_mat
+		add_child(mark)
+
+func _spawn_actors() -> void:
+	aircraft = AircraftScript.new()
+	aircraft.name = "Aircraft"
+	aircraft.position = Vector3(0, 80.7, 28)
+	add_child(aircraft)
+
+	cockpit_camera = Camera3D.new()
+	cockpit_camera.name = "CockpitCamera"
+	cockpit_camera.position = Vector3(0, 2.35, 0.85)
+	cockpit_camera.fov = 70
+	aircraft.add_child(cockpit_camera)
+
+	player = PlayerScript.new()
+	player.name = "Player"
+	player.position = Vector3(0, 80.2, 47)
+	add_child(player)
+	player.camera.current = true
+
+func _build_island() -> void:
+	var width := 97
+	var depth := 161
+	var heights := PackedFloat32Array()
+	heights.resize(width * depth)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z_i in depth:
+		for x_i in width:
+			var x := (x_i - width / 2) * 1.6
+			var z := (z_i - depth / 2) * 3.4 - 40.0
+			heights[z_i * width + x_i] = _island_height(x, z)
+	for z_i in depth - 1:
+		for x_i in width - 1:
+			var p00 := _island_point(x_i, z_i, width, heights)
+			var p10 := _island_point(x_i + 1, z_i, width, heights)
+			var p01 := _island_point(x_i, z_i + 1, width, heights)
+			var p11 := _island_point(x_i + 1, z_i + 1, width, heights)
+			_add_tri(st, p00, p10, p11)
+			_add_tri(st, p00, p11, p01)
+	st.generate_normals()
+	var mesh := st.commit()
+	var body := StaticBody3D.new()
+	body.name = "Island"
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	visual.material_override = _triplanar("res://assets/textures/rocky_diff.jpg", "res://assets/textures/rocky_nor.jpg", "res://assets/textures/rocky_rough.jpg", 0.07)
+	body.add_child(visual)
+	var collision := CollisionShape3D.new()
+	collision.shape = mesh.create_trimesh_shape()
+	body.add_child(collision)
+	add_child(body)
+
+	var runway := MeshInstance3D.new()
+	var runway_mesh := PlaneMesh.new()
+	runway_mesh.size = Vector2(22.0, 420)
+	runway.mesh = runway_mesh
+	runway.position = Vector3(0, 80.06, -70)
+	var runway_mat := _triplanar("res://assets/textures/asphalt_diff.jpg", "res://assets/textures/asphalt_nor.jpg", "", 0.22)
+	runway_mat.albedo_color = Color(0.78, 0.78, 0.74)
+	runway.material_override = runway_mat
+	add_child(runway)
+
+func _island_height(x: float, z: float) -> float:
+	var nx := x / 62.0
+	var nz := (z + 40.0) / 250.0
+	var edge := sqrt(nx * nx + nz * nz)
+	var height := 80.0
+	if edge > 0.72:
+		height -= pow((edge - 0.72) / 0.28, 1.35) * 34.0
+	var flat := absf(x) < 18.0 and z > -280.0 and z < 72.0
+	if not flat:
+		height += sin(x * 0.11) * cos(z * 0.07) * 1.6
+		height += sin(x * 0.31 + z * 0.17) * 0.55
+	if edge > 1.0:
+		height = 46.0
+	return height
+
+func _island_point(x_i: int, z_i: int, width: int, heights: PackedFloat32Array) -> Vector3:
+	var depth := heights.size() / width
+	var x := (x_i - width / 2) * 1.6
+	var z := (z_i - depth / 2) * 3.4 - 40.0
+	return Vector3(x, heights[z_i * width + x_i], z)
+
+func _add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	st.set_uv(Vector2(a.x, a.z) * 0.05)
+	st.add_vertex(a)
+	st.set_uv(Vector2(b.x, b.z) * 0.05)
+	st.add_vertex(b)
+	st.set_uv(Vector2(c.x, c.z) * 0.05)
+	st.add_vertex(c)
+
+func _triplanar(diff_path: String, nor_path: String, rough_path: String, uv_scale: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load(diff_path)
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if nor_path != "":
+		mat.normal_enabled = true
+		mat.normal_texture = load(nor_path)
+	if rough_path != "":
+		mat.roughness_texture = load(rough_path)
+	else:
+		mat.roughness = 0.86
+	return mat
+
+func _scatter_scenery() -> void:
+	var placements := [
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-28, 80, 10), 1.6, 20.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(30, 80, -30), 1.3, 70.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-34, 79.2, -90), 2.1, 10.0],
+		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(26, 80, 24), 1.4, 40.0],
+		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-24, 80, -60), 1.7, 120.0],
+		["res://assets/props/kenney/rock_large.glb", Vector3(22, 80, -8), 2.4, 15.0],
+		["res://assets/props/kenney/rock_medium.glb", Vector3(-20, 80, 30), 2.2, 50.0],
+		["res://assets/props/kenney/tree_pine.glb", Vector3(-32, 79.4, 48), 3.2, 0.0],
+		["res://assets/props/kenney/tree_oak.glb", Vector3(33, 79.2, 8), 3.0, 25.0],
+		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.4, 80.0, 58.2), 1.3, 12.0],
+		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(7.0, 80.0, 56.4), 1.1, 40.0],
+		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-9.2, 80.0, 57.0), 1.0, 0.0],
+		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-13.2, 80.0, 9.2), 1.0, 30.0],
+	]
+	for item in placements:
+		var pos: Vector3 = item[1]
+		pos.y = _island_height(pos.x, pos.z)
+		_instance_model(item[0], pos, Vector3.ONE * float(item[2]), float(item[3]))
+
+func _instance_model(path: String, pos: Vector3, scale: Vector3, yaw_deg: float) -> Node3D:
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var node := packed.instantiate() as Node3D
+	node.position = pos
+	node.scale = scale
+	node.rotation_degrees.y = yaw_deg
+	add_child(node)
+	return node
+
+func _collision_box(node_name: String, pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
+
+func _static_box(node_name: String, pos: Vector3, size: Vector3, color: Color) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.9
+	mesh_instance.material_override = mat
+	body.add_child(mesh_instance)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+	var physics_material := PhysicsMaterial.new()
+	physics_material.friction = 0.04
+	physics_material.bounce = 0.0
+	body.physics_material_override = physics_material
+	add_child(body)
+
+func _prepare_airworthy() -> void:
+	aircraft.install_part("wing_kit")
+	aircraft.install_part("gear_kit")
+	aircraft.install_part("fuel_kit")
+	aircraft.install_part("starter_kit")
+	aircraft.install_part("battery")
+	aircraft.add_fuel(40.0)
+
+func _spawn_repair_route() -> void:
+	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.2, 80.0, 60.5), Vector3.ONE * 1.6, 8.0)
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-14.4, 80.0, 8.4), Vector3.ONE, 0.0)
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-13.3, 80.0, 7.4), Vector3.ONE, 25.0)
+	_collision_box("Generator", Vector3(-8.2, 80.7, 49.5), Vector3(1.4, 1.3, 1.1))
+	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-8.2, 80.0, 49.5), Vector3.ONE * 1.15, 0.0)
+	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(40.5, 80.0, -22.0), Vector3.ONE * 1.2, 18.0)
+	_add_item("wing_kit", "листы и заклёпки", Vector3(-7.2, 81.25, 60.5), Vector3(0.8, 0.25, 0.5), Color(0.7, 0.72, 0.68))
+	_add_item("gear_kit", "пружина и покрышка", Vector3(9.5, 80.45, 18.0), Vector3(0.7, 0.45, 0.7), Color(0.15, 0.15, 0.16))
+	_add_item("fuel_kit", "шланг и фильтр", Vector3(-14.0, 82.1, 8.0), Vector3(0.7, 0.3, 0.4), Color(0.2, 0.35, 0.55))
+	_add_item("starter_kit", "стартер и свечи", Vector3(7.2, 81.25, 56.0), Vector3(0.55, 0.4, 0.45), Color(0.45, 0.35, 0.2))
+	var battery := _add_item("battery", "аккумулятор 12В", Vector3(-8.2, 81.55, 49.5), Vector3(0.55, 0.4, 0.4), Color(0.15, 0.18, 0.22))
+	battery.locked = true
+	battery.lock_hint = "АКБ разряжен. E у генератора — зарядить"
+	_add_item("mask", "противогаз", Vector3(3.6, 80.55, 55.5), Vector3(0.4, 0.35, 0.45), Color(0.25, 0.28, 0.22))
+	var can_a := _add_item("fuel_can", "канистра 20 л", Vector3(40.2, 81.05, -21.4), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
+	var can_b := _add_item("fuel_can", "канистра 20 л", Vector3(41.3, 81.05, -22.6), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
+	can_a.locked = true
+	can_b.locked = true
+	can_a.lock_hint = "У кромки тумана нужен противогаз"
+	can_b.lock_hint = "У кромки тумана нужен противогаз"
+
+func _add_item(id: String, title: String, pos: Vector3, size: Vector3, color: Color) -> WorldItem:
+	var item := WorldItem.new()
+	item.setup(id, title, size, color)
+	item.position = pos
+	add_child(item)
+	items.append(item)
+	return item
+
+func _unlock_battery() -> void:
+	for item in items:
+		if item.item_id == "battery":
+			item.locked = false
+
+func _look_prompt() -> String:
+	var target := player.look_collider()
+	if target is WorldItem:
+		var item := target as WorldItem
+		if item.item_id == "fuel_can" and not player.mask_on:
+			return item.lock_hint
+		if item.item_id == "battery" and not generator_charged:
+			return item.lock_hint
+		if player.carried_id != "" and item.item_id != "mask":
+			return "Руки заняты: %s" % player.carried_title
+		return item.prompt()
+	if target is StaticBody3D and (target as StaticBody3D).name == "Generator" and not generator_charged:
+		return "E — крутить генератор и зарядить АКБ"
+	if player.carried_id in ["wing_kit", "gear_kit", "fuel_kit", "starter_kit", "battery"] and player.global_position.distance_to(aircraft.global_position) < 4.5:
+		return "E — установить на самолёт: %s" % player.carried_title
+	if player.carried_id == "fuel_can" and player.global_position.distance_to(aircraft.global_position) < 4.5:
+		return "E — залить канистру в бак"
+	return ""
+
+func _try_world_interact() -> bool:
+	var target := player.look_collider()
+	if target is StaticBody3D and (target as StaticBody3D).name == "Generator":
+		if not generator_charged and charge_left <= 0.0:
+			charge_left = 2.0
+		return true
+	if target is WorldItem:
+		_take_item(target as WorldItem)
+		return true
+	if player.carried_id != "" and player.global_position.distance_to(aircraft.global_position) < 4.5 and player.can_board(aircraft):
+		if player.carried_id == "fuel_can":
+			if aircraft.add_fuel(20.0) > 0.0:
+				player.carried_id = ""
+				player.carried_title = ""
+			return true
+		if aircraft.install_part(player.carried_id):
+			player.carried_id = ""
+			player.carried_title = ""
+			return true
+	return false
+
+func _take_item(item: WorldItem) -> void:
+	if item.item_id == "fuel_can" and not player.mask_on:
+		return
+	if item.item_id == "battery" and not generator_charged:
+		return
+	if item.locked:
+		return
+	if item.item_id == "mask":
+		player.mask_on = true
+		item.queue_free()
+		items.erase(item)
+		for other in items:
+			if other.item_id == "fuel_can":
+				other.locked = false
+		return
+	if player.carried_id != "":
+		return
+	player.carried_id = item.item_id
+	player.carried_title = item.title
+	item.queue_free()
+	items.erase(item)
+
+func _ensure_inputs() -> void:
+	_bind_key("move_forward", KEY_W)
+	_bind_key("move_back", KEY_S)
+	_bind_key("move_left", KEY_A)
+	_bind_key("move_right", KEY_D)
+	_bind_key("jump", KEY_SPACE)
+	_bind_key("interact", KEY_E)
+	_bind_key("exit_cockpit", KEY_X)
+	_bind_key("pitch_up", KEY_S)
+	_bind_key("pitch_down", KEY_W)
+	_bind_key("roll_left", KEY_A)
+	_bind_key("roll_right", KEY_D)
+	_bind_key("yaw_left", KEY_Q)
+	_bind_key("yaw_right", KEY_E)
+	_bind_key("throttle_up", KEY_SHIFT)
+	_bind_key("throttle_down", KEY_CTRL)
+	_bind_key("wheel_brake", KEY_SPACE)
+	_bind_key("battery", KEY_M)
+	_bind_key("starter", KEY_B)
+
+func _bind_key(action: String, keycode: Key) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey and event.physical_keycode == keycode:
+			return
+	var key := InputEventKey.new()
+	key.physical_keycode = keycode
+	InputMap.action_add_event(action, key)
