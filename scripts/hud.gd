@@ -11,17 +11,23 @@ func _ready() -> void:
 	label.add_theme_constant_override("outline_size", 4)
 	add_child(label)
 
-func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String) -> void:
+func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String, footer: String = "") -> void:
 	if in_cockpit:
 		var engine := "работает" if aircraft.engine_on else "выключен"
-		var battery := "вкл" if aircraft.battery_on else "выкл"
-		label.text = "КАБИНА\nСкорость: %d км/ч\nВысота: %d м\nТяга: %d%%\nСеть: %s\nДвигатель: %s\n%s" % [
+		var battery := "нет" if not aircraft.battery_installed else ("вкл" if aircraft.battery_on else "выкл")
+		label.text = "КАБИНА\nСкорость: %d км/ч\nВысота: %d м\nТяга: %d%%\nТопливо: %d л\nСеть: %s\nДвигатель: %s\n%s\n%s" % [
 			int(aircraft.airspeed_kmh()),
 			int(aircraft.altitude_m()),
 			int(aircraft.throttle * 100.0),
+			int(aircraft.fuel_liters),
 			battery,
 			engine,
+			aircraft.missing_summary(),
 			prompt if prompt != "" else "Shift/Ctrl — тяга, S — взять штурвал на себя"
 		]
 	else:
-		label.text = "АНГАР\nДойти до самолёта и сесть в кабину\n%s" % (prompt if prompt != "" else "WASD — ходьба, мышь — обзор")
+		label.text = "СТАРТОВЫЙ СЕКТОР\n%s\n%s\n%s" % [
+			footer,
+			prompt if prompt != "" else "WASD — ходьба, мышь — обзор, E — действие",
+			aircraft.missing_summary()
+		]

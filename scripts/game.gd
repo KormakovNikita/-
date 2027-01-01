@@ -11,11 +11,15 @@ var cockpit_camera: Camera3D
 var in_cockpit := false
 var smoke_mode := false
 var demo_mode := false
+var generator_charged := false
+var charge_left := 0.0
+var items: Array[WorldItem] = []
 
 func _ready() -> void:
 	_ensure_inputs()
 	_build_world()
 	_spawn_actors()
+	_spawn_repair_route()
 	hud = HudScript.new()
 	add_child(hud)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -24,6 +28,8 @@ func _ready() -> void:
 	demo_mode = "--demo" in args
 	if "--walk" in args:
 		_run_walk_check()
+	elif "--prologue" in args:
+		_run_prologue_check()
 	elif smoke_mode or demo_mode:
 		_run_scripted_flight()
 
@@ -32,8 +38,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	if smoke_mode or demo_mode:
 		return
-	if not in_cockpit and event.is_action_pressed("interact") and player.can_board(aircraft):
-		_enter_cockpit()
+	if not in_cockpit and event.is_action_pressed("interact"):
+		if not _try_world_interact() and player.can_board(aircraft):
+			_enter_cockpit()
 	elif in_cockpit and event.is_action_pressed("exit_cockpit") and aircraft.can_exit():
 		_exit_cockpit()
 	elif in_cockpit and event.is_action_pressed("battery"):
@@ -46,6 +53,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		cockpit_camera.rotation.z = 0.0
 
 func _process(delta: float) -> void:
+	if charge_left > 0.0:
+		charge_left = maxf(charge_left - delta, 0.0)
+		if charge_left <= 0.0:
+			generator_charged = true
+			_unlock_battery()
 	if in_cockpit and not smoke_mode and not demo_mode:
 		aircraft.set_pilot_input(
 			Input.get_action_strength("pitch_up") - Input.get_action_strength("pitch_down"),
@@ -81,9 +93,14 @@ func _update_hud() -> void:
 			prompt = "X — выйти из кабины"
 		elif not aircraft.engine_on:
 			prompt = "M — сеть, удерживать B — стартер"
-	elif player.can_board(aircraft):
-		prompt = "E — сесть в кабину"
-	hud.show_state(in_cockpit, aircraft, prompt)
+	elif not in_cockpit:
+		prompt = _look_prompt()
+		if prompt == "" and player.can_board(aircraft):
+			prompt = "E — сесть в кабину"
+	var footer := "В руках: %s" % (player.carried_title if player.carried_id != "" else "пусто")
+	if player.mask_on:
+		footer += "\nПротивогаз надет"
+	hud.show_state(in_cockpit, aircraft, prompt, footer)
 
 func _run_walk_check() -> void:
 	var start := player.global_position
@@ -99,9 +116,31 @@ func _run_walk_check() -> void:
 		print("WALK_FAIL moved=", moved, " on_floor=", player.is_on_floor(), " pos=", player.global_position)
 		get_tree().quit(1)
 
+func _run_prologue_check() -> void:
+	await get_tree().process_frame
+	player.global_position = aircraft.global_transform * Vector3(1.7, 0.1, 0.2)
+	_enter_cockpit()
+	aircraft.toggle_battery()
+	aircraft.battery_on = true
+	for _i in 90:
+		aircraft.set_pilot_input(0.0, 0.0, 0.0, 1.0, false, true, 1.0 / 60.0)
+		await get_tree().physics_frame
+	if aircraft.engine_on or aircraft.is_airworthy():
+		print("PROLOGUE_FAIL engine started before repair")
+		get_tree().quit(1)
+		return
+	_prepare_airworthy()
+	if not aircraft.is_airworthy():
+		print("PROLOGUE_FAIL prepare did not finish ", aircraft.missing_summary())
+		get_tree().quit(1)
+		return
+	print("PROLOGUE_OK blocked_until_repair")
+	get_tree().quit(0)
+
 func _run_scripted_flight() -> void:
 	await get_tree().process_frame
 	player.global_position = aircraft.global_transform * Vector3(1.7, 0.1, 0.2)
+	_prepare_airworthy()
 	_enter_cockpit()
 	aircraft.toggle_battery()
 	var elapsed := 0.0
@@ -251,6 +290,109 @@ func _static_box(node_name: String, pos: Vector3, size: Vector3, color: Color) -
 	physics_material.bounce = 0.0
 	body.physics_material_override = physics_material
 	add_child(body)
+
+func _prepare_airworthy() -> void:
+	aircraft.install_part("wing_kit")
+	aircraft.install_part("gear_kit")
+	aircraft.install_part("fuel_kit")
+	aircraft.install_part("starter_kit")
+	aircraft.install_part("battery")
+	aircraft.add_fuel(40.0)
+
+func _spawn_repair_route() -> void:
+	_static_box("Workbench", Vector3(-7.2, 80.55, 60.5), Vector3(2.4, 1.0, 1.1), Color(0.36, 0.28, 0.18))
+	_static_box("FuelTruck", Vector3(-14.0, 81.0, 8.0), Vector3(3.4, 1.8, 1.6), Color(0.4, 0.22, 0.16))
+	_static_box("Generator", Vector3(-8.2, 80.7, 49.5), Vector3(1.4, 1.3, 1.1), Color(0.25, 0.32, 0.28))
+	_static_box("FogCrate", Vector3(40.5, 80.45, -22.0), Vector3(1.6, 0.8, 1.2), Color(0.3, 0.34, 0.28))
+	_add_item("wing_kit", "листы и заклёпки", Vector3(-7.2, 81.25, 60.5), Vector3(0.8, 0.25, 0.5), Color(0.7, 0.72, 0.68))
+	_add_item("gear_kit", "пружина и покрышка", Vector3(9.5, 80.45, 18.0), Vector3(0.7, 0.45, 0.7), Color(0.15, 0.15, 0.16))
+	_add_item("fuel_kit", "шланг и фильтр", Vector3(-14.0, 82.1, 8.0), Vector3(0.7, 0.3, 0.4), Color(0.2, 0.35, 0.55))
+	_add_item("starter_kit", "стартер и свечи", Vector3(7.2, 81.25, 56.0), Vector3(0.55, 0.4, 0.45), Color(0.45, 0.35, 0.2))
+	var battery := _add_item("battery", "аккумулятор 12В", Vector3(-8.2, 81.55, 49.5), Vector3(0.55, 0.4, 0.4), Color(0.15, 0.18, 0.22))
+	battery.locked = true
+	battery.lock_hint = "АКБ разряжен. E у генератора — зарядить"
+	_add_item("mask", "противогаз", Vector3(3.6, 80.55, 55.5), Vector3(0.4, 0.35, 0.45), Color(0.25, 0.28, 0.22))
+	var can_a := _add_item("fuel_can", "канистра 20 л", Vector3(40.2, 81.05, -21.4), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
+	var can_b := _add_item("fuel_can", "канистра 20 л", Vector3(41.3, 81.05, -22.6), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
+	can_a.locked = true
+	can_b.locked = true
+	can_a.lock_hint = "У кромки тумана нужен противогаз"
+	can_b.lock_hint = "У кромки тумана нужен противогаз"
+
+func _add_item(id: String, title: String, pos: Vector3, size: Vector3, color: Color) -> WorldItem:
+	var item := WorldItem.new()
+	item.setup(id, title, size, color)
+	item.position = pos
+	add_child(item)
+	items.append(item)
+	return item
+
+func _unlock_battery() -> void:
+	for item in items:
+		if item.item_id == "battery":
+			item.locked = false
+
+func _look_prompt() -> String:
+	var target := player.look_collider()
+	if target is WorldItem:
+		var item := target as WorldItem
+		if item.item_id == "fuel_can" and not player.mask_on:
+			return item.lock_hint
+		if item.item_id == "battery" and not generator_charged:
+			return item.lock_hint
+		if player.carried_id != "" and item.item_id != "mask":
+			return "Руки заняты: %s" % player.carried_title
+		return item.prompt()
+	if target is StaticBody3D and (target as StaticBody3D).name == "Generator" and not generator_charged:
+		return "E — крутить генератор и зарядить АКБ"
+	if player.carried_id in ["wing_kit", "gear_kit", "fuel_kit", "starter_kit", "battery"] and player.global_position.distance_to(aircraft.global_position) < 4.5:
+		return "E — установить на самолёт: %s" % player.carried_title
+	if player.carried_id == "fuel_can" and player.global_position.distance_to(aircraft.global_position) < 4.5:
+		return "E — залить канистру в бак"
+	return ""
+
+func _try_world_interact() -> bool:
+	var target := player.look_collider()
+	if target is StaticBody3D and (target as StaticBody3D).name == "Generator":
+		if not generator_charged and charge_left <= 0.0:
+			charge_left = 2.0
+		return true
+	if target is WorldItem:
+		_take_item(target as WorldItem)
+		return true
+	if player.carried_id != "" and player.global_position.distance_to(aircraft.global_position) < 4.5 and player.can_board(aircraft):
+		if player.carried_id == "fuel_can":
+			if aircraft.add_fuel(20.0) > 0.0:
+				player.carried_id = ""
+				player.carried_title = ""
+			return true
+		if aircraft.install_part(player.carried_id):
+			player.carried_id = ""
+			player.carried_title = ""
+			return true
+	return false
+
+func _take_item(item: WorldItem) -> void:
+	if item.item_id == "fuel_can" and not player.mask_on:
+		return
+	if item.item_id == "battery" and not generator_charged:
+		return
+	if item.locked:
+		return
+	if item.item_id == "mask":
+		player.mask_on = true
+		item.queue_free()
+		items.erase(item)
+		for other in items:
+			if other.item_id == "fuel_can":
+				other.locked = false
+		return
+	if player.carried_id != "":
+		return
+	player.carried_id = item.item_id
+	player.carried_title = item.title
+	item.queue_free()
+	items.erase(item)
 
 func _ensure_inputs() -> void:
 	_bind_key("move_forward", KEY_W)

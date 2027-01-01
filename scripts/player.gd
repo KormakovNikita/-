@@ -6,6 +6,9 @@ const JUMP_VELOCITY := 4.2
 
 var camera: Camera3D
 var active := true
+var carried_id := ""
+var carried_title := ""
+var mask_on := false
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 func _ready() -> void:
@@ -41,6 +44,20 @@ func set_active(value: bool) -> void:
 	collision_mask = 1 if value else 0
 	if value:
 		velocity = Vector3.ZERO
+
+func look_collider() -> Object:
+	if not active or camera == null:
+		return null
+	var from := camera.global_position
+	var to := from + (-camera.global_transform.basis.z * 3.6)
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.collide_with_areas = true
+	query.collide_with_bodies = true
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return null
+	return hit.get("collider")
 
 func can_board(aircraft: Node3D) -> bool:
 	if not active:
