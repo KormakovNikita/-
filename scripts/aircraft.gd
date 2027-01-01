@@ -30,6 +30,8 @@ const ROTATE_SPEED := 20.0
 const FUEL_CAPACITY := 80.0
 
 func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1
 	var packed := load("res://assets/models/light_aircraft.glb") as PackedScene
 	if packed:
 		var model := packed.instantiate()
@@ -38,21 +40,152 @@ func _ready() -> void:
 		model.rotation_degrees.y = 180.0
 		model.position = Vector3(0, 2.05, 0.2)
 		add_child(model)
+		_cut_entry_door(model)
 	else:
 		_add_box_mesh(Vector3(0, 0.4, 0), Vector3(1.2, 1.0, 6.0), Color(0.7, 0.68, 0.6))
-	_add_box_collision(Vector3(0, 1.1, 0), Vector3(2.2, 1.6, 8.4))
+	_add_box_collision(Vector3(0, 0.62, 0), Vector3(2.2, 2.64, 8.4))
 	_build_cockpit()
+	_build_walkable_cabin()
 	floor_snap_length = 0.6
 	up_direction = Vector3.UP
 
 func door_point() -> Vector3:
 	return global_transform * Vector3(2.35, 0.05, 0.55)
 
+func step_approach() -> Vector3:
+	return global_transform * Vector3(2.15, -0.45, 0.55)
+
 func step_point() -> Vector3:
-	return global_transform * Vector3(0.85, 1.05, 0.4)
+	return global_transform * Vector3(1.18, 0.82, 0.55)
 
 func seat_point() -> Vector3:
-	return global_transform * Vector3(0, 1.92, 0.5)
+	return global_transform * Vector3(0, 1.92, 0.42)
+
+func stand_point() -> Vector3:
+	return global_transform * Vector3(-0.02, 1.23, 0.72)
+
+func _cut_entry_door(model: Node) -> void:
+	var mesh_node := _first_mesh(model)
+	if mesh_node == null or mesh_node.mesh == null:
+		return
+	var source := mesh_node.mesh
+	var arrays := source.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if indices.is_empty():
+		return
+	var kept := PackedInt32Array()
+	var face_count := indices.size() / 3
+	for face in face_count:
+		var ia := indices[face * 3]
+		var ib := indices[face * 3 + 1]
+		var ic := indices[face * 3 + 2]
+		var a := _mesh_to_local(mesh_node, verts[ia])
+		var b := _mesh_to_local(mesh_node, verts[ib])
+		var c := _mesh_to_local(mesh_node, verts[ic])
+		var center := (a + b + c) / 3.0
+		if _in_doorway(a) or _in_doorway(b) or _in_doorway(c) or _in_doorway(center):
+			continue
+		kept.append(ia)
+		kept.append(ib)
+		kept.append(ic)
+	arrays[Mesh.ARRAY_INDEX] = kept
+	var opened := ArrayMesh.new()
+	opened.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	opened.surface_set_material(0, source.surface_get_material(0))
+	mesh_node.mesh = opened
+
+func _mesh_to_local(mesh_node: MeshInstance3D, vertex: Vector3) -> Vector3:
+	return global_transform.affine_inverse() * (mesh_node.global_transform * vertex)
+
+func _in_doorway(center: Vector3) -> bool:
+	return center.x > 0.22 and center.x < 1.05 and center.y > 1.12 and center.y < 3.08 and center.z > 0.02 and center.z < 1.0
+
+func _first_mesh(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D:
+		return node as MeshInstance3D
+	for child in node.get_children():
+		var found := _first_mesh(child)
+		if found:
+			return found
+	return null
+
+func _build_walkable_cabin() -> void:
+	var cabin := AnimatableBody3D.new()
+	cabin.name = "CabinWalk"
+	cabin.collision_layer = 8
+	cabin.collision_mask = 0
+	cabin.sync_to_physics = false
+	add_child(cabin)
+	_cabin_collision(cabin, Vector3(0, 1.18, 0.46), Vector3(1.28, 0.08, 1.36))
+	_cabin_collision(cabin, Vector3(0.78, 1.16, 0.52), Vector3(0.62, 0.1, 0.86))
+	_cabin_collision(cabin, Vector3(-0.7, 2.15, 0.46), Vector3(0.08, 1.9, 1.36))
+	_cabin_collision(cabin, Vector3(0.66, 2.15, 0.0), Vector3(0.08, 1.9, 0.2))
+	_cabin_collision(cabin, Vector3(0.66, 2.15, 1.04), Vector3(0.08, 1.9, 0.2))
+	_cabin_collision(cabin, Vector3(0, 2.15, -0.26), Vector3(1.28, 1.9, 0.08))
+	_cabin_collision(cabin, Vector3(0, 2.15, 1.18), Vector3(1.28, 1.9, 0.08))
+	_cabin_collision(cabin, Vector3(0, 3.24, 0.46), Vector3(1.32, 0.08, 1.4))
+	_cabin_collision(cabin, Vector3(0, 0.55, 0.2), Vector3(1.7, 1.2, 4.2))
+	_cabin_collision(cabin, Vector3(-1.15, 1.15, 0.3), Vector3(0.28, 2.3, 5.4))
+	_cabin_collision(cabin, Vector3(0.94, 1.2, -1.2), Vector3(0.12, 2.4, 2.2))
+	_cabin_collision(cabin, Vector3(0.94, 1.2, 1.95), Vector3(0.12, 2.4, 1.9))
+	_cabin_collision(cabin, Vector3(0, 1.2, -2.35), Vector3(1.7, 2.4, 0.4))
+	_cabin_collision(cabin, Vector3(0, 1.35, 2.7), Vector3(1.5, 2.5, 0.45))
+	_cabin_collision(cabin, Vector3(1.92, -0.4, 0.52), Vector3(0.42, 0.28, 0.7))
+	_cabin_collision(cabin, Vector3(1.58, 0.02, 0.52), Vector3(0.38, 0.28, 0.7))
+	_cabin_collision(cabin, Vector3(1.28, 0.38, 0.52), Vector3(0.36, 0.28, 0.7))
+	_cabin_collision(cabin, Vector3(1.02, 0.74, 0.52), Vector3(0.34, 0.28, 0.7))
+	_step_mesh(Vector3(1.92, -0.4, 0.52), Vector3(0.42, 0.28, 0.7), Color(0.32, 0.33, 0.34))
+	_step_mesh(Vector3(1.58, 0.02, 0.52), Vector3(0.38, 0.28, 0.7), Color(0.28, 0.29, 0.3))
+	_step_mesh(Vector3(1.28, 0.38, 0.52), Vector3(0.36, 0.28, 0.7), Color(0.32, 0.33, 0.34))
+	_step_mesh(Vector3(1.02, 0.74, 0.52), Vector3(0.34, 0.28, 0.7), Color(0.28, 0.29, 0.3))
+	_step_mesh(Vector3(0.78, 1.16, 0.52), Vector3(0.62, 0.1, 0.86), Color(0.24, 0.25, 0.26))
+	_build_door_frame()
+	_build_cabin_shell()
+
+func _build_cabin_shell() -> void:
+	_cockpit_box(Vector3(0, 1.24, 0.46), Vector3(1.16, 0.04, 1.26), Color(0.1, 0.1, 0.09), 0.82)
+	_cockpit_box(Vector3(-0.66, 2.15, 0.46), Vector3(0.04, 1.82, 1.24), Color(0.16, 0.17, 0.16), 0.62)
+	_cockpit_box(Vector3(0.62, 2.15, 0.0), Vector3(0.04, 1.82, 0.18), Color(0.16, 0.17, 0.16), 0.62)
+	_cockpit_box(Vector3(0.62, 2.15, 1.04), Vector3(0.04, 1.82, 0.18), Color(0.16, 0.17, 0.16), 0.62)
+	_cockpit_box(Vector3(0, 2.15, 1.12), Vector3(1.16, 1.82, 0.04), Color(0.15, 0.16, 0.15), 0.62)
+	_cockpit_box(Vector3(0, 3.2, 0.46), Vector3(1.22, 0.04, 1.28), Color(0.13, 0.14, 0.13), 0.7)
+	_cockpit_box(Vector3(-0.5, 2.55, -0.22), Vector3(0.06, 0.85, 0.05), Color(0.08, 0.08, 0.08), 0.4)
+	_cockpit_box(Vector3(0.5, 2.55, -0.22), Vector3(0.06, 0.85, 0.05), Color(0.08, 0.08, 0.08), 0.4)
+	_cockpit_box(Vector3(0, 2.98, -0.22), Vector3(1.06, 0.06, 0.05), Color(0.08, 0.08, 0.08), 0.4)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0, 2.55, 0.4)
+	lamp.light_energy = 1.4
+	lamp.light_color = Color(1.0, 0.9, 0.72)
+	lamp.omni_range = 2.4
+	add_child(lamp)
+
+func _build_door_frame() -> void:
+	_step_mesh(Vector3(0.84, 2.08, 0.1), Vector3(0.08, 1.84, 0.08), Color(0.12, 0.12, 0.12))
+	_step_mesh(Vector3(0.84, 2.08, 0.92), Vector3(0.08, 1.84, 0.08), Color(0.12, 0.12, 0.12))
+	_step_mesh(Vector3(0.84, 3.0, 0.51), Vector3(0.08, 0.08, 0.9), Color(0.12, 0.12, 0.12))
+	_step_mesh(Vector3(0.84, 1.18, 0.51), Vector3(0.1, 0.06, 0.9), Color(0.18, 0.18, 0.18))
+
+func _cabin_collision(cabin: AnimatableBody3D, pos: Vector3, size: Vector3) -> void:
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	collision.position = pos
+	cabin.add_child(collision)
+
+func _step_mesh(pos: Vector3, size: Vector3, color: Color = Color(0.16, 0.17, 0.18)) -> void:
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	mesh_instance.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.metallic = 0.28
+	mat.roughness = 0.5
+	mesh_instance.material_override = mat
+	add_child(mesh_instance)
 
 func _build_cockpit() -> void:
 	_cockpit_box(Vector3(0, 1.18, 0.32), Vector3(0.92, 0.05, 1.35), Color(0.11, 0.11, 0.1), 0.7)
@@ -240,7 +373,7 @@ func _roll(delta: float) -> void:
 			rotation.x = deg_to_rad(-8.0)
 	var forward := -global_transform.basis.z
 	velocity = Vector3(forward.x, 0.0, forward.z).normalized() * speed
-	velocity.y = -0.4
+	velocity.y = 0.0 if is_on_floor() else -0.4
 
 func _fly(delta: float) -> void:
 	var cruise := 14.0 + throttle * 14.0
