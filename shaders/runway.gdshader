@@ -78,11 +78,13 @@ void fragment() {
 		cover = 0.0;
 	}
 
+	float runway_luma = dot(asphalt, vec3(0.30, 0.50, 0.20));
+	asphalt = mix(vec3(runway_luma), asphalt, 0.28);
+	asphalt = mix(asphalt, vec3(0.42, 0.36, 0.30), 0.22);
 	ALBEDO = asphalt;
-	NORMAL_MAP = texture(asphalt_nor, uv_a).rgb;
-	NORMAL_MAP_DEPTH = 0.7;
-	ROUGHNESS = clamp(texture(asphalt_rough, uv_a).r * 0.22 + 0.76, 0.78, 0.98);
-	SPECULAR = 0.05;
+	NORMAL_MAP_DEPTH = 0.0;
+	ROUGHNESS = 0.98;
+	SPECULAR = 0.0;
 	METALLIC = 0.0;
 	ALPHA = cover;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;

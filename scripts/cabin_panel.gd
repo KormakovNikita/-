@@ -51,7 +51,7 @@ func bind(cabin: Node3D, owner_aircraft: GreyboxAircraft) -> void:
 	_add_pick("starter", Vector3(0.415, 1.52, -0.16), Vector3(0.09, 0.1, 0.08))
 	_add_pick("throttle", Vector3(-0.03, 1.47, 0.34), Vector3(0.11, 0.16, 0.18))
 	_add_pick("brake", Vector3(0.09, 1.42, 0.43), Vector3(0.08, 0.12, 0.1))
-	_add_pick("yoke", Vector3(-0.24, 1.28, 0.16), Vector3(0.24, 0.2, 0.12))
+	_add_pick("yoke", Vector3(-0.24, 1.58, 0.22), Vector3(0.26, 0.22, 0.14))
 	_compass = _show_compass()
 	_show_quadrant()
 	_lamp = OmniLight3D.new()
@@ -113,8 +113,8 @@ func update_panel(delta: float) -> void:
 	_set_lamp(_lamps.get("bus"), lit, Color(0.2, 0.9, 0.35))
 	_set_lamp(_lamps.get("engine"), lit and aircraft.engine_on, Color(0.95, 0.7, 0.2))
 	_set_lamp(_lamps.get("fuel"), lit and aircraft.fuel_liters < 15.0, Color(0.95, 0.2, 0.12))
-	_lamp.light_energy = 1.15 if lit else 0.62
-	_panel_light.light_energy = 2.15 if lit else 0.55
+	_lamp.light_energy = 0.82 if lit else 0.42
+	_panel_light.light_energy = 1.35 if lit else 0.32
 	for face in _faces:
 		var mat := face.material_override as StandardMaterial3D
 		if mat:
@@ -126,13 +126,13 @@ func prompt() -> String:
 		"master":
 			if not aircraft.battery_installed:
 				return "АКБ не установлен"
-			return "E или клик — бортовая сеть" if not aircraft.battery_on else "E или клик — выключить сеть"
+			return "[E]  бортовая сеть" if not aircraft.battery_on else "[E]  выключить сеть"
 		"starter":
 			if not aircraft.battery_on:
 				return "Сначала включить сеть"
 			if aircraft.engine_on:
 				return "Двигатель работает"
-			return "Удерживать E или клик — стартер"
+			return "[E]  удерживать стартер"
 		"throttle":
 			return "Колесо или Shift/Ctrl — тяга %d%%" % int(aircraft.throttle * 100.0)
 		"brake":

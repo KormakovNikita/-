@@ -58,6 +58,11 @@ func _ready() -> void:
 		cabin.name = "CabinInterior"
 		add_child(cabin)
 		_finish_cabin_materials(cabin)
+		_raise_pilot_controls()
+		for visor_name in ["VisorL", "VisorR", "VisorPivotL", "VisorPivotR"]:
+			var visor := cabin.find_child(visor_name, true, false) as Node3D
+			if visor:
+				visor.visible = false
 	_add_box_collision(Vector3(0, 1.36, 0), Vector3(2.2, 2.64, 8.4))
 	_build_walkable_cabin()
 	panel = CabinPanel.new()
@@ -68,13 +73,21 @@ func _ready() -> void:
 	var cabin_fill := OmniLight3D.new()
 	cabin_fill.name = "CabinFill"
 	cabin_fill.position = Vector3(-0.05, 2.28, 0.18)
-	cabin_fill.light_color = Color(1.0, 0.9, 0.74)
-	cabin_fill.light_energy = 1.18
-	cabin_fill.omni_range = 2.6
+	cabin_fill.light_color = Color(0.78, 0.70, 0.84)
+	cabin_fill.light_energy = 0.46
+	cabin_fill.omni_range = 3.2
 	cabin_fill.shadow_enabled = false
 	add_child(cabin_fill)
 	floor_snap_length = 0.35
 	up_direction = Vector3.UP
+
+func _raise_pilot_controls() -> void:
+	if cabin == null:
+		return
+	var yoke := cabin.find_child("Yoke", true, false) as Node3D
+	if yoke:
+		yoke.position.y += 0.30
+		yoke.position.z += 0.06
 
 func door_point() -> Vector3:
 	return global_transform * Vector3(2.35, 0.05, 0.55)
@@ -501,21 +514,21 @@ func _fly(delta: float) -> void:
 	var stalled_now := speed < stall_speed or not wing_ok or (wing_ok and alpha > 0.30 and speed < 28.0 and agl > 2.5) or pulled_stall
 	if piloted:
 		var authority := clampf((speed - 12.0) / 9.0, 0.25, 1.0)
-		var pitch_target := pitch_input * 0.27 * authority + pitch_trim
+		var pitch_target := pitch_input * 0.44 * authority + pitch_trim
 		if absf(pitch_input) < 0.04:
 			var hold := lerpf(5.4, 1.0, smoothstep(24.0, 34.0, speed))
 			pitch_target = deg_to_rad(hold) * authority + pitch_trim
 		if stalled_now and agl > 4.0:
 			pitch_target = minf(pitch_target, deg_to_rad(-12.0))
-		var roll_target := -roll_input * 0.55 * authority
+		var roll_target := -roll_input * 1.78 * authority
 		if stalled_now and agl > 3.0:
 			var drop_sign := -1.0 if rotation.z <= 0.0 else 1.0
 			roll_target = deg_to_rad(22.0) * drop_sign + roll_input * 0.08
 			authority *= 0.28
-		pitch_rate = lerpf(pitch_rate, (pitch_target - rotation.x) * 1.55, 1.0 - exp(-delta * 3.1))
-		roll_rate = lerpf(roll_rate, (roll_target - rotation.z) * 1.85, 1.0 - exp(-delta * 3.3))
-		rotation.x = clampf(rotation.x + pitch_rate * delta, deg_to_rad(-18.0), deg_to_rad(22.0))
-		rotation.z = clampf(rotation.z + roll_rate * delta, deg_to_rad(-38.0), deg_to_rad(38.0))
+		pitch_rate = lerpf(pitch_rate, (pitch_target - rotation.x) * 5.4, 1.0 - exp(-delta * 10.0))
+		roll_rate = lerpf(roll_rate, (roll_target - rotation.z) * 8.0, 1.0 - exp(-delta * 11.0))
+		rotation.x = clampf(rotation.x + pitch_rate * delta, deg_to_rad(-26.0), deg_to_rad(30.0))
+		rotation.z = clampf(rotation.z + roll_rate * delta, deg_to_rad(-68.0), deg_to_rad(68.0))
 		var turn := 9.81 * tan(rotation.z) / maxf(speed, 16.0) - yaw_input * 0.22 * authority - slip * 0.35
 		rotate_y(turn * delta)
 		speed = maxf(speed - absf(rotation.z) * 1.8 * delta, 0.0)
@@ -529,7 +542,7 @@ func _fly(delta: float) -> void:
 				climb = minf(climb, -0.45)
 		if wing_ok and not stalled_now and agl < 6.0 and vertical_speed < 0.0 and pitch_input > 0.05:
 			climb += (6.0 - agl) * 0.22
-		vertical_speed = lerpf(vertical_speed, climb, 1.0 - exp(-delta * 1.5))
+		vertical_speed = lerpf(vertical_speed, climb, 1.0 - exp(-delta * 1.9))
 	else:
 		rotation.x = lerpf(rotation.x, deg_to_rad(-6.0), 1.0 - exp(-delta * 0.8))
 		vertical_speed -= 3.4 * delta
@@ -565,20 +578,18 @@ func _finish_airframe(node: Node) -> void:
 				if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
 					var painted := source as BaseMaterial3D
 					mat.albedo_texture = painted.albedo_texture
-					# ORM green averages ~0.45 and was cutting roughness in half, so the pale skin mirrored the sky.
-					mat.albedo_color = Color(0.20, 0.21, 0.19)
-					mat.roughness = 0.96
-					mat.metallic = 0.02
-					mat.metallic_specular = 0.02
+					mat.albedo_color = Color(0.78, 0.70, 0.62)
+					mat.roughness = 0.98
+					mat.metallic = 0.0
+					mat.metallic_specular = 0.0
 					mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-					if painted.normal_texture:
-						mat.normal_enabled = true
-						mat.normal_texture = painted.normal_texture
+					mat.normal_enabled = false
 				else:
-					mat.albedo_color = Color(0.18, 0.17, 0.15)
-					mat.roughness = 0.94
+					mat.albedo_color = Color(0.42, 0.34, 0.28)
+					mat.roughness = 0.96
 					mat.metallic = 0.0
 					mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+					mat.normal_enabled = false
 				mesh.material_override = null
 				mesh.set_surface_override_material(i, mat)
 	for child in node.get_children():
@@ -592,22 +603,22 @@ func _finish_cabin_materials(node: Node) -> void:
 		var metallic := 0.0
 		var roughness := 0.7
 		if node_name.begins_with("Pilot") or node_name.begins_with("Copilot") or node_name == "Armrest":
-			color = Color(0.36, 0.23, 0.14)
-			roughness = 0.72
+			color = Color(0.88, 0.38, 0.16)
+			roughness = 0.78
 			if "Belt" in node_name:
 				color = Color(0.07, 0.07, 0.065)
 				roughness = 0.58
 			elif "Buckle" in node_name:
 				color = Color(0.66, 0.5, 0.22)
-				metallic = 0.82
-				roughness = 0.26
+				metallic = 0.08
+				roughness = 0.72
 			elif "Rail" in node_name or "Base" in node_name or "Post" in node_name:
 				color = Color(0.28, 0.28, 0.26)
-				metallic = 0.72
+				metallic = 0.06
 				roughness = 0.32
 			elif "Welt" in node_name or "Stitch" in node_name or "Quilt" in node_name or "Bolster" in node_name or "Head" in node_name or "Shoulder" in node_name or "Lumbar" in node_name or "Wing" in node_name or node_name == "Armrest":
-				color = Color(0.18, 0.11, 0.07)
-				roughness = 0.64
+				color = Color(0.80, 0.32, 0.12)
+				roughness = 0.80
 		elif "Glass" in node_name or node_name == "DoorWindow" or node_name == "VisorL" or node_name == "VisorR":
 			color = Color(0.55, 0.68, 0.7, 0.16)
 			roughness = 0.04
@@ -629,19 +640,22 @@ func _finish_cabin_materials(node: Node) -> void:
 			metallic = 0.45 if "Seal" not in node_name else 0.0
 			roughness = 0.34 if "Seal" not in node_name else 0.86
 		elif node_name.begins_with("Headliner"):
-			color = Color(0.5, 0.47, 0.4)
-			roughness = 0.86
-		elif node_name.begins_with("Left") or node_name.begins_with("Right") or node_name.begins_with("Rear") or node_name.begins_with("Door") or node_name.begins_with("Windshield"):
-			color = Color(0.24, 0.23, 0.2)
-			roughness = 0.78
+			color = Color(0.36, 0.24, 0.40)
+			roughness = 0.94
+		elif "Window" in node_name or "Pillar" in node_name or "Header" in node_name or node_name.begins_with("Windshield") or "Post" in node_name:
+			color = Color(0.14, 0.12, 0.16)
+			roughness = 0.70
+		elif node_name.begins_with("Left") or node_name.begins_with("Right") or node_name.begins_with("Rear") or node_name.begins_with("Door") or node_name == "DoorSkin":
+			color = Color(0.46, 0.34, 0.48)
+			roughness = 0.90
 			if "Kick" in node_name or "Pocket" in node_name or "Shelf" in node_name:
-				color = Color(0.16, 0.13, 0.1)
+				color = Color(0.28, 0.22, 0.30)
 		elif node_name in ["Floor", "SillTrim"]:
-			color = Color(0.09, 0.085, 0.07)
-			roughness = 0.88
-		elif node_name.begins_with("Carpet"):
-			color = Color(0.2, 0.13, 0.08) if node_name == "Carpet" else Color(0.14, 0.09, 0.06)
+			color = Color(0.08, 0.24, 0.28)
 			roughness = 0.92
+		elif node_name.begins_with("Carpet"):
+			color = Color(0.07, 0.34, 0.38) if node_name == "Carpet" else Color(0.05, 0.26, 0.30)
+			roughness = 0.96
 		elif node_name.contains("Nose") or node_name.ends_with("BoltL") or "Bolt" in node_name:
 			color = Color(0.64, 0.48, 0.22)
 			metallic = 0.8
@@ -704,14 +718,14 @@ func _finish_cabin_materials(node: Node) -> void:
 			metallic = 0.8
 			roughness = 0.28
 		elif node_name.begins_with("Yoke"):
-			color = Color(0.4, 0.39, 0.35)
-			metallic = 0.58
-			roughness = 0.32
+			color = Color(0.46, 0.26, 0.14)
+			metallic = 0.02
+			roughness = 0.62
 		elif node_name == "LeverBrakeKnob":
 			color = Color(0.66, 0.14, 0.09)
 			roughness = 0.4
 		elif node_name.begins_with("Lever") and ("Knob" in node_name or node_name.ends_with("Shaft") or node_name.ends_with("Cap")):
-			color = Color(0.05, 0.048, 0.044) if "Knob" in node_name else Color(0.5, 0.4, 0.18) if node_name.ends_with("Cap") else Color(0.28, 0.28, 0.25)
+			color = Color(0.46, 0.26, 0.12) if "Knob" in node_name else Color(0.5, 0.4, 0.18) if node_name.ends_with("Cap") else Color(0.28, 0.28, 0.25)
 			metallic = 0.72 if node_name.ends_with("Cap") or node_name.ends_with("Shaft") else 0.0
 			roughness = 0.8 if "Knob" in node_name else 0.28
 		elif node_name.begins_with("BezelLip") or node_name.begins_with("DashScrew") or node_name == "PanelPlacard" or node_name == "BrakePlacard":
@@ -719,17 +733,17 @@ func _finish_cabin_materials(node: Node) -> void:
 			metallic = 0.78
 			roughness = 0.3
 		elif node_name.begins_with("Bezel") or node_name.begins_with("Well"):
-			color = Color(0.34, 0.33, 0.28) if node_name.begins_with("Bezel") else Color(0.08, 0.08, 0.075)
-			metallic = 0.7
-			roughness = 0.32
+			color = Color(0.72, 0.52, 0.18) if node_name.begins_with("Bezel") else Color(0.08, 0.08, 0.075)
+			metallic = 0.55
+			roughness = 0.38
 		elif node_name.begins_with("Compass") and node_name != "CompassFace" and node_name != "CompassGlass" and node_name != "LiveCompass":
 			color = Color(0.58, 0.44, 0.2) if "Bezel" in node_name or "Lubber" in node_name else Color(0.09, 0.09, 0.08)
 			metallic = 0.76
 			roughness = 0.28
-		elif (node_name.begins_with("Glareshield") and node_name != "GlareshieldPad") or node_name in ["DashBody", "DashLower", "DashBrow", "DashCheekL", "DashCheekR", "DashCompassWell", "Pedestal", "PedestalSideL", "PedestalSideR", "QuadrantPlate", "SwitchPlate"]:
-			color = Color(0.075, 0.078, 0.072)
-			metallic = 0.2
-			roughness = 0.46
+		elif (node_name.begins_with("Glareshield") and node_name != "GlareshieldPad") or node_name in ["DashBody", "DashLower", "DashBrow", "DashCheekL", "DashCheekR", "DashCompassWell", "Pedestal", "PedestalLip", "PedestalSideL", "PedestalSideR", "QuadrantPlate", "SwitchPlate"]:
+			color = Color(0.02, 0.085, 0.10)
+			metallic = 0.02
+			roughness = 0.58
 		elif node_name in ["KneePadL", "KneePadR", "GlareshieldPad", "ThrottleSlot"]:
 			color = Color(0.04, 0.038, 0.034)
 			roughness = 0.86
@@ -738,6 +752,7 @@ func _finish_cabin_materials(node: Node) -> void:
 			mat.albedo_color = color
 			mat.metallic = metallic
 			mat.roughness = roughness
+			mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 			if color.a < 0.99:
 				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			if node_name.begins_with("StairCheek"):

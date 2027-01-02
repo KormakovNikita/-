@@ -103,4 +103,4 @@ func _ash_mask(node: Node) -> void:
 func prompt() -> String:
 	if locked:
 		return lock_hint
-	return "E — взять: %s" % title
+	return "[E]  взять: %s" % title
