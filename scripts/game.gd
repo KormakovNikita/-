@@ -3,6 +3,7 @@ extends Node3D
 const PlayerScript := preload("res://scripts/player.gd")
 const AircraftScript := preload("res://scripts/aircraft.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const AirfieldScript := preload("res://scripts/airfield.gd")
 
 var player: GreyboxPlayer
 var aircraft: GreyboxAircraft
@@ -16,6 +17,7 @@ var starter_click := false
 var generator_charged := false
 var charge_left := 0.0
 var items: Array[WorldItem] = []
+var _cutout_cache := {}
 
 func _ready() -> void:
 	_ensure_inputs()
@@ -32,6 +34,14 @@ func _ready() -> void:
 		_run_board_check()
 	elif "--cabinshot" in args:
 		_run_cabin_shot()
+	elif "--worldshot" in args:
+		_run_world_shot()
+	elif "--keyshot" in args:
+		_run_key_shot()
+	elif "--oneshot" in args:
+		_run_one_shot()
+	elif "--tour" in args:
+		_run_world_tour()
 	elif "--panel" in args:
 		_run_panel_check()
 	elif "--cabinfilm" in args:
@@ -53,6 +63,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_sit_down()
 	elif in_cockpit and event.is_action_pressed("exit_cockpit") and aircraft.can_exit():
 		_stand_up()
+	elif in_cockpit and event.is_action_pressed("trim_up"):
+		aircraft.nudge_trim(0.006)
+	elif in_cockpit and event.is_action_pressed("trim_down"):
+		aircraft.nudge_trim(-0.006)
 	elif in_cockpit and event.is_action_pressed("battery"):
 		aircraft.toggle_battery()
 	elif in_cockpit and event.is_action_pressed("interact") and aircraft.panel and aircraft.panel.focus == "master":
@@ -119,10 +133,10 @@ func _sit_down() -> void:
 	cockpit_camera.current = true
 
 func _frame_cockpit() -> void:
-	cockpit_camera.position = Vector3(-0.24, 1.58, 0.48)
-	cockpit_camera.fov = 76
+	cockpit_camera.position = Vector3(-0.22, 1.86, 0.58)
+	cockpit_camera.fov = 68
 	cockpit_camera.near = 0.035
-	cockpit_camera.rotation = Vector3(deg_to_rad(-12.0), 0.0, 0.0)
+	cockpit_camera.rotation = Vector3(deg_to_rad(-2.0), 0.0, 0.0)
 
 func _set_pilot_cushion_visible(shown: bool) -> void:
 	if aircraft.cabin == null:
@@ -148,7 +162,9 @@ func _update_hud() -> void:
 	if in_cockpit:
 		if aircraft.panel:
 			prompt = aircraft.panel.prompt()
-		if prompt == "" and aircraft.can_exit():
+		if not aircraft.gear_ok:
+			prompt = "Шасси повреждено после грубой посадки"
+		elif prompt == "" and aircraft.can_exit():
 			prompt = "Смотреть на тумблер, тягу или штурвал. X — встать"
 		elif prompt == "" and not aircraft.engine_on:
 			prompt = "Посмотреть на тумблер сети и нажать E"
@@ -163,6 +179,8 @@ func _update_hud() -> void:
 	var footer := "В руках: %s" % (player.carried_title if player.carried_id != "" else "пусто")
 	if player.mask_on:
 		footer += "\nПротивогаз надет"
+	elif not in_cockpit and player.global_position.y < 71.4:
+		footer += "\nРадиоактивный туман. Нужен противогаз"
 	hud.show_state(in_cockpit, aircraft, prompt, footer)
 
 func _run_cabin_film() -> void:
@@ -254,6 +272,138 @@ func _run_panel_check() -> void:
 		get_tree().quit(1)
 		return
 	print("PANEL_OK battery_and_starter")
+	get_tree().quit(0)
+
+func _run_world_tour() -> void:
+	await get_tree().process_frame
+	player.set_active(true)
+	var shots := [
+		[Vector3(0, 80.2, 42), Vector3(0, 82.0, 8)],
+		[Vector3(-18, 80.2, 22), Vector3(-46, 82.4, 2)],
+		[Vector3(-8, 80.2, 12), Vector3(-30, 81.8, -8)],
+		[Vector3(52, _island_height(52, -118) + 2.4, -118), Vector3(78, _island_height(78, -148) + 3.0, -148)],
+		[Vector3(62, _island_height(62, 58) + 1.8, 58), Vector3(46, _island_height(46, 74) + 4.2, 74)],
+		[Vector3(-148, _island_height(-148, 92) + 2.0, 92), Vector3(-168, _island_height(-168, 108) + 4.0, 108)],
+		[Vector3(-210, _island_height(-210, 40) + 2.2, 40), Vector3(-230, _island_height(-230, 70) + 8.0, 70)],
+		[Vector3(180, _island_height(180, -160) + 2.4, -160), Vector3(198, _island_height(198, -210) + 6.0, -210)],
+		[Vector3(500, _island_height(500, -52) + 2.1, -52), Vector3(536, _island_height(536, -28) + 0.3, -28)],
+		[Vector3(-400, _island_height(-400, -160) + 2.2, -160), Vector3(-430, _island_height(-430, -180) + 6.0, -180)],
+		[Vector3(360, _island_height(360, 250) + 2.2, 250), Vector3(390, _island_height(390, 280) + 7.0, 280)],
+		[Vector3(-410, _island_height(-410, 240) + 2.2, 240), Vector3(-440, _island_height(-440, 270) + 5.0, 270)],
+	]
+	for shot in shots:
+		player.global_position = shot[0]
+		player.camera.look_at(shot[1], Vector3.UP)
+		await get_tree().create_timer(2.4).timeout
+	get_tree().quit(0)
+
+func _run_world_shot() -> void:
+	await get_tree().process_frame
+	player.global_position = Vector3(0, 80.2, 42)
+	player.look_at(Vector3(0, 80.2, 10), Vector3.UP)
+	player.camera.look_at(Vector3(0, 82.0, 8), Vector3.UP)
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_runway.png")
+	player.global_position = Vector3(-18, 80.2, 22)
+	player.camera.look_at(Vector3(-46, _island_height(-46, 2) + 2.4, 2), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_apron.png")
+	player.global_position = Vector3(-8, 80.2, 12)
+	player.camera.look_at(Vector3(-30, 81.8, -8), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_fuel.png")
+	player.global_position = Vector3(470.0, _island_height(470.0, -28.0) + 6.5, -28.0)
+	player.camera.look_at(Vector3(534.0, 68.0, -48.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_fog_edge.png")
+	player.global_position = Vector3(52, _island_height(52, -118) + 2.4, -118)
+	player.camera.look_at(Vector3(78, _island_height(78, -148) + 3.0, -148), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_ruin.png")
+	player.global_position = Vector3(62, _island_height(62, 58) + 1.8, 58)
+	player.camera.look_at(Vector3(46, _island_height(46, 74) + 4.2, 74), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_tower.png")
+	player.global_position = Vector3(-148, _island_height(-148, 92) + 2.0, 92)
+	player.camera.look_at(Vector3(-168, _island_height(-168, 108) + 4.0, 108), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_block.png")
+	player.global_position = Vector3(230.0, _island_height(230.0, 10.0) + 2.4, 10.0)
+	player.camera.look_at(Vector3(268.0, _island_height(268.0, 46.0) + 6.0, 46.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_factory.png")
+	player.global_position = Vector3(-250.0, _island_height(-250.0, -390.0) + 2.2, -390.0)
+	player.camera.look_at(Vector3(-286.0, _island_height(-286.0, -430.0) + 5.0, -430.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_barracks.png")
+	player.global_position = Vector3(-404.0, _island_height(-404.0, -156.0) + 2.2, -156.0)
+	player.camera.look_at(Vector3(-430.0, _island_height(-430.0, -180.0) + 7.0, -180.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_gastanks.png")
+	player.global_position = Vector3(-424.0, _island_height(-424.0, 252.0) + 1.8, 252.0)
+	player.camera.look_at(Vector3(-440.0, _island_height(-440.0, 268.0) + 3.2, 268.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_camp.png")
+	player.global_position = Vector3(350.0, _island_height(350.0, 250.0) + 2.3, 250.0)
+	player.camera.look_at(Vector3(390.0, _island_height(390.0, 280.0) + 7.0, 280.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_frame.png")
+	player.global_position = Vector3(0, 80.2, 42)
+	player.camera.look_at(Vector3(0, 81.6, 28), Vector3.UP)
+	await get_tree().create_timer(0.5).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_spawn.png")
+	player.global_position = Vector3(6.5, 80.2, 24)
+	player.camera.look_at(Vector3(0, 81.4, 28), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_plane.png")
+	player.global_position = Vector3(7.2, 81.3, 36.0)
+	player.camera.look_at(Vector3(0.0, 83.4, 54.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_hangar.png")
+	get_tree().quit(0)
+
+func _run_one_shot() -> void:
+	await get_tree().process_frame
+	player.global_position = Vector3(7.2, 81.3, 36.0)
+	player.camera.look_at(Vector3(0.0, 83.4, 54.0), Vector3.UP)
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_hangar.png")
+	get_tree().quit(0)
+
+func _run_key_shot() -> void:
+	await get_tree().process_frame
+	player.global_position = Vector3(0, 80.2, 42)
+	player.camera.look_at(Vector3(0, 82.0, 8), Vector3.UP)
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_runway.png")
+	player.global_position = Vector3(470.0, _island_height(470.0, -28.0) + 6.5, -28.0)
+	player.camera.look_at(Vector3(534.0, 68.0, -48.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_fog_edge.png")
+	player.global_position = Vector3(0, 80.2, 47)
+	player.camera.look_at(Vector3(0, 81.6, 28), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_spawn.png")
+	player.global_position = Vector3(6.5, 80.2, 24)
+	player.camera.look_at(Vector3(0, 81.4, 28), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_plane.png")
+	player.global_position = Vector3(2.4, 81.15, 44.2)
+	player.camera.look_at(Vector3(-1.5, 82.6, 56.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_hangar.png")
+	player.global_position = Vector3(3.2, 80.35, 41.2)
+	player.camera.look_at(Vector3(5.4, 81.35, 43.4), Vector3.UP)
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_mask.png")
+	player.global_position = Vector3(36.0, 128.0, -640.0)
+	player.camera.look_at(Vector3(190.0, 50.0, -1040.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_flight.png")
+	player.global_position = Vector3(488.0, _island_height(488.0, -40.0) + 2.4, -40.0)
+	player.camera.look_at(Vector3(528.0, 70.0, -40.0), Vector3.UP)
+	await get_tree().create_timer(0.4).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/shot_basin.png")
 	get_tree().quit(0)
 
 func _run_cabin_shot() -> void:
@@ -368,7 +518,7 @@ func _run_board_check() -> void:
 			return
 		for _k in 220:
 			var local_out := aircraft.to_local(player.global_position)
-			if local_out.x > 2.3 and local_out.y < -0.2 and not player.inside_cabin(aircraft):
+			if local_out.x > 2.3 and player.is_on_floor() and not player.inside_cabin(aircraft):
 				print("BOARD_OK exited")
 				get_tree().quit(0)
 				return
@@ -427,39 +577,56 @@ func _run_scripted_flight() -> void:
 	var elapsed := 0.0
 	var airborne := false
 	var landed := false
+	var airborne_at := -1.0
 	var takeoff_alt: float = aircraft.global_position.y
-	while elapsed < 28.0:
+	while elapsed < 42.0:
 		var dt := get_physics_process_delta_time()
 		if dt <= 0.0:
 			dt = 1.0 / 60.0
 		var speed_kmh: float = aircraft.airspeed_kmh()
 		var alt: float = aircraft.global_position.y
 		var pitch := 0.0
+		var roll := 0.0
+		var yaw := 0.0
 		var throttle_axis := 1.0
 		var brake := false
 		var starter: bool = not aircraft.engine_on
-		if aircraft.engine_on and speed_kmh > 78.0 and alt < takeoff_alt + 18.0:
+		if aircraft.airborne:
+			roll = clampf(-aircraft.global_position.x * 0.045, -0.4, 0.4)
+			yaw = clampf(-aircraft.global_position.x * 0.02, -0.24, 0.24)
+		if aircraft.engine_on and speed_kmh > 82.0 and alt < takeoff_alt + 18.0:
 			pitch = 0.7
 		if alt > takeoff_alt + 8.0:
+			if not airborne:
+				airborne_at = elapsed
 			airborne = true
 			pitch = 0.08
 			throttle_axis = -0.2
-		if airborne and elapsed > 10.0:
-			pitch = -0.45 if alt > takeoff_alt + 3.0 else 0.15
+		if airborne and airborne_at >= 0.0 and elapsed > airborne_at + 3.4:
 			throttle_axis = -1.0
+			if alt > takeoff_alt + 5.0:
+				pitch = -0.16
+			elif alt > takeoff_alt + 1.4:
+				pitch = 0.2
+			else:
+				pitch = 0.06
 			if not aircraft.airborne and alt <= takeoff_alt + 2.0:
 				brake = true
 				throttle_axis = -1.0
 				if aircraft.speed < 1.2:
 					landed = true
 					break
-		aircraft.set_pilot_input(pitch, 0.0, 0.0, throttle_axis, brake, starter, dt)
+		aircraft.set_pilot_input(pitch, roll, yaw, throttle_axis, brake, starter, dt)
 		await get_tree().physics_frame
 		elapsed += dt
 	if smoke_mode:
-		if airborne and landed:
+		var on_strip := absf(aircraft.global_position.y - takeoff_alt) < 1.2 and absf(aircraft.global_position.x) < 11.0 and aircraft.global_position.z > -740.0 and aircraft.global_position.z < 80.0 and aircraft.gear_ok
+		if airborne and landed and on_strip:
 			print("SMOKE_OK airborne_and_landed alt_peak_check")
 			get_tree().quit(0)
+		elif airborne and landed:
+			print("SMOKE_FAIL off_strip pos=", aircraft.global_position)
+			get_tree().quit(1)
 		elif airborne:
 			print("SMOKE_FAIL landed=", landed, " alt=", aircraft.global_position.y, " speed=", aircraft.airspeed_kmh(), " pos=", aircraft.global_position, " airborne=", aircraft.airborne)
 			get_tree().quit(1)
@@ -474,34 +641,45 @@ func _build_world() -> void:
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
-	var sky_mat := PanoramaSkyMaterial.new()
-	sky_mat.panorama = load("res://assets/hdri/sky.hdr")
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = load("res://shaders/ash_sky.gdshader")
+	sky_mat.set_shader_parameter("panorama_tex", load("res://assets/hdri/sky.hdr"))
 	sky.sky_material = sky_mat
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.7
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.42, 0.47, 0.54)
+	environment.ambient_light_energy = 0.72
+	environment.background_energy_multiplier = 0.72
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 0.82
+	environment.tonemap_exposure = 1.06
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.38, 0.48, 0.44)
-	environment.fog_density = 0.012
-	environment.fog_sky_affect = 0.55
-	environment.fog_aerial_perspective = 0.65
+	environment.fog_light_color = Color(0.33, 0.37, 0.41)
+	environment.fog_density = 0.00034
+	environment.fog_sky_affect = 0.36
+	environment.fog_aerial_perspective = 0.28
 	environment.fog_height = 62.0
-	environment.fog_height_density = 0.18
+	environment.fog_height_density = 0.016
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.08
-	environment.adjustment_saturation = 0.86
+	environment.adjustment_contrast = 1.12
+	environment.adjustment_saturation = 0.96
 	env.environment = environment
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-32, 48, 0)
-	sun.light_energy = 0.88
-	sun.light_color = Color(0.86, 0.9, 0.92)
+	sun.rotation_degrees = Vector3(-24, -48, 0)
+	sun.light_energy = 1.28
+	sun.light_color = Color(0.80, 0.84, 0.90)
 	sun.shadow_enabled = true
+	sun.shadow_blur = 2.8
+	sun.shadow_opacity = 0.58
 	add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-18, 132, 0)
+	fill.light_energy = 0.22
+	fill.light_color = Color(0.52, 0.54, 0.50)
+	fill.shadow_enabled = false
+	add_child(fill)
 
 	_build_island()
 	_collision_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6))
@@ -509,41 +687,83 @@ func _build_world() -> void:
 	_collision_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24))
 	var hangar := _instance_model("res://assets/models/hangar.glb", Vector3(0, 80.0, 52), Vector3.ONE, 180.0)
 	_restyle_hangar(hangar)
+	_drop_hangar_walls(hangar)
+	seat_model(hangar, 12.0)
+	var hangar_floor := MeshInstance3D.new()
+	var hangar_floor_mesh := BoxMesh.new()
+	hangar_floor_mesh.size = Vector3(21.2, 0.1, 18.4)
+	hangar_floor.mesh = hangar_floor_mesh
+	hangar_floor.position = Vector3(0.0, 80.2, 53.6)
+	var hangar_floor_mat := StandardMaterial3D.new()
+	hangar_floor_mat.albedo_texture = load("res://assets/textures/stylized/ash_mud.png")
+	hangar_floor_mat.normal_enabled = true
+	hangar_floor_mat.normal_texture = load("res://assets/textures/pbr/brown_mud_03/brown_mud_03_nor_gl_1k.jpg")
+	hangar_floor_mat.normal_scale = 0.7
+	hangar_floor_mat.uv1_triplanar = true
+	hangar_floor_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	hangar_floor_mat.albedo_color = Color(0.42, 0.38, 0.32)
+	hangar_floor_mat.roughness = 0.96
+	hangar_floor.material_override = hangar_floor_mat
+	add_child(hangar_floor)
 
 	var hangar_light := OmniLight3D.new()
 	hangar_light.position = Vector3(0, 86.2, 52)
-	hangar_light.light_energy = 2.6
-	hangar_light.omni_range = 26.0
-	hangar_light.light_color = Color(1.0, 0.82, 0.55)
+	hangar_light.light_energy = 1.35
+	hangar_light.omni_range = 18.0
+	hangar_light.light_color = Color(1.0, 0.72, 0.42)
 	add_child(hangar_light)
+	for lamp_pos in [Vector3(-7.2, 82.6, 60.0), Vector3(-8.2, 82.4, 49.5)]:
+		var bench := OmniLight3D.new()
+		bench.position = lamp_pos
+		bench.light_energy = 1.15
+		bench.omni_range = 7.5
+		bench.light_color = Color(1.0, 0.62, 0.28)
+		add_child(bench)
+	var mouth := OmniLight3D.new()
+	mouth.position = Vector3(0.0, 83.0, 48.5)
+	mouth.light_energy = 0.55
+	mouth.omni_range = 11.0
+	mouth.light_color = Color(1.0, 0.64, 0.30)
+	add_child(mouth)
+	var hanging := _instance_model("res://assets/props/ph/caged_hanging_light/caged_hanging_light_1k.gltf", Vector3(-7.2, 84.4, 52.0), Vector3.ONE * 1.15, 20.0)
+	if hanging:
+		hanging.rotation_degrees.x = 180.0
+	_instance_model("res://assets/props/ph/vintage_radio_transceiver/vintage_radio_transceiver_1k.gltf", Vector3(-6.4, 81.05, 58.6), Vector3.ONE * 1.15, 18.0)
+	_instance_model("res://assets/props/ph/Barrel_01/Barrel_01_1k.gltf", Vector3(8.4, 80.16, 57.2), Vector3.ONE, 12.0)
+	_instance_model("res://assets/props/ph/modular_airduct_circular_01/modular_airduct_circular_01_1k.gltf", Vector3(-8.6, 80.16, 50.4), Vector3.ONE, 80.0)
+	for lamp_at in [Vector3(36.0, 83.6, 58.0), Vector3(-86.0, 0.0, -62.0)]:
+		var lamp := OmniLight3D.new()
+		var lamp_pos: Vector3 = lamp_at
+		if lamp_pos.y < 1.0:
+			lamp_pos.y = _island_height(lamp_pos.x, lamp_pos.z) + 3.2
+		lamp.position = lamp_pos
+		lamp.light_energy = 2.4
+		lamp.omni_range = 18.0
+		lamp.light_color = Color(1.0, 0.72, 0.38)
+		add_child(lamp)
 
+	var dresser := AirfieldScript.new()
+	dresser.host = self
+	dresser.dress()
 	_scatter_scenery()
 
-	for i in 18:
-		var mark := MeshInstance3D.new()
-		var mark_mesh := BoxMesh.new()
-		mark_mesh.size = Vector3(0.38, 0.02, 4.2)
-		mark.mesh = mark_mesh
-		mark.position = Vector3(0, 80.09, 42 - i * 16)
-		var mark_mat := StandardMaterial3D.new()
-		mark_mat.albedo_color = Color(0.86, 0.82, 0.68)
-		mark_mat.roughness = 0.7
-		mark.material_override = mark_mat
-		add_child(mark)
 	_add_runway_edges()
 	_add_apron()
+	_add_concrete_pads()
 	_add_windsock()
+	_add_fog_sea()
+	_add_far_islands()
 
 func _spawn_actors() -> void:
 	aircraft = AircraftScript.new()
 	aircraft.name = "Aircraft"
-	aircraft.position = Vector3(0, 80.7, 28)
+	aircraft.position = Vector3(0, 80.2, 28)
 	add_child(aircraft)
 
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
-	cockpit_camera.position = Vector3(-0.24, 1.58, 0.48)
-	cockpit_camera.fov = 76
+	cockpit_camera.position = Vector3(-0.22, 1.86, 0.58)
+	cockpit_camera.fov = 68
 	cockpit_camera.near = 0.035
 	aircraft.add_child(cockpit_camera)
 
@@ -554,16 +774,16 @@ func _spawn_actors() -> void:
 	player.camera.current = true
 
 func _build_island() -> void:
-	var width := 97
-	var depth := 161
+	var width := 1225
+	var depth := 1327
 	var heights := PackedFloat32Array()
 	heights.resize(width * depth)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for z_i in depth:
 		for x_i in width:
-			var x := (x_i - width / 2) * 1.6
-			var z := (z_i - depth / 2) * 3.4 - 40.0
+			var x := (x_i - width / 2) * 3.4
+			var z := (z_i - depth / 2) * 5.2 - 40.0
 			heights[z_i * width + x_i] = _island_height(x, z)
 	for z_i in depth - 1:
 		for x_i in width - 1:
@@ -574,6 +794,7 @@ func _build_island() -> void:
 			_add_tri(st, p00, p10, p11)
 			_add_tri(st, p00, p11, p01)
 	st.generate_normals()
+	st.generate_tangents()
 	var mesh := st.commit()
 	var body := StaticBody3D.new()
 	body.name = "Island"
@@ -581,6 +802,18 @@ func _build_island() -> void:
 	visual.mesh = mesh
 	var island_mat := ShaderMaterial.new()
 	island_mat.shader = load("res://shaders/island.gdshader")
+	island_mat.set_shader_parameter("grass_tex", load("res://assets/textures/stylized/ash_grass.png"))
+	island_mat.set_shader_parameter("mud_tex", load("res://assets/textures/stylized/ash_mud.png"))
+	island_mat.set_shader_parameter("rock_tex", load("res://assets/textures/stylized/ash_rock.png"))
+	island_mat.set_shader_parameter("burn_tex", load("res://assets/textures/stylized/ash_burn.png"))
+	island_mat.set_shader_parameter("rubble_tex", load("res://assets/textures/stylized/ash_rubble.png"))
+	island_mat.set_shader_parameter("dry_tex", load("res://assets/textures/stylized/ash_dry.png"))
+	island_mat.set_shader_parameter("dirt_tex", load("res://assets/textures/stylized/ash_mud.png"))
+	island_mat.set_shader_parameter("ash_tex", load("res://assets/textures/stylized/ash_ground.png"))
+	island_mat.set_shader_parameter("grass_nor", load("res://assets/textures/pbr/withered_grass/withered_grass_nor_gl_1k.jpg"))
+	island_mat.set_shader_parameter("mud_nor", load("res://assets/textures/pbr/brown_mud_03/brown_mud_03_nor_gl_1k.jpg"))
+	island_mat.set_shader_parameter("rock_nor", load("res://assets/textures/pbr/aerial_rocks_02/aerial_rocks_02_nor_gl_1k.jpg"))
+	island_mat.set_shader_parameter("ash_nor", load("res://assets/textures/pbr/rocks_ground_02/rocks_ground_02_nor_gl_1k.jpg"))
 	visual.material_override = island_mat
 	body.add_child(visual)
 	var collision := CollisionShape3D.new()
@@ -591,37 +824,207 @@ func _build_island() -> void:
 	var runway := MeshInstance3D.new()
 	runway.name = "Runway"
 	var runway_mesh := PlaneMesh.new()
-	runway_mesh.size = Vector2(22.0, 460)
+	runway_mesh.size = Vector2(15.0, 700)
 	runway.mesh = runway_mesh
-	runway.position = Vector3(0, 80.07, -50)
+	runway.position = Vector3(0, 80.07, -300)
 	var runway_mat := ShaderMaterial.new()
 	runway_mat.shader = load("res://shaders/runway.gdshader")
-	runway_mat.set_shader_parameter("asphalt_tex", load("res://assets/textures/asphalt_diff.jpg"))
-	runway_mat.set_shader_parameter("asphalt_nor", load("res://assets/textures/asphalt_nor.jpg"))
+	runway_mat.set_shader_parameter("asphalt_tex", load("res://assets/textures/stylized/ash_asphalt.png"))
+	runway_mat.set_shader_parameter("asphalt_nor", load("res://assets/textures/pbr/asphalt_02/asphalt_02_nor_gl_1k.jpg"))
+	runway_mat.set_shader_parameter("asphalt_rough", load("res://assets/textures/pbr/asphalt_02/asphalt_02_rough_1k.jpg"))
+	runway_mat.set_shader_parameter("mud_tex", load("res://assets/textures/stylized/ash_mud.png"))
 	runway.material_override = runway_mat
+	runway.visible = true
 	add_child(runway)
+	_add_broken_slabs()
 	_add_runway_lights()
 
 func _island_height(x: float, z: float) -> float:
-	var nx := x / 62.0
-	var nz := (z + 40.0) / 250.0
+	var nx := x / (1980.0 if x < 0.0 else 1880.0)
+	var nz := (z + 40.0) / (3280.0 if z < -40.0 else 3180.0)
 	var edge := sqrt(nx * nx + nz * nz)
 	var height := 80.0
-	if edge > 0.72:
-		height -= pow((edge - 0.72) / 0.28, 1.35) * 34.0
-	var flat := absf(x) < 18.0 and z > -280.0 and z < 72.0
-	if not flat:
-		height += sin(x * 0.11) * cos(z * 0.07) * 2.4
-		height += sin(x * 0.31 + z * 0.17) * 0.85
-		height += sin(x * 0.07 - z * 0.05) * 1.1
-	if edge > 1.0:
-		height = 46.0
+	if edge > 0.965:
+		height -= pow((edge - 0.965) / 0.035, 1.15) * 48.0
+	var runway_flat := absf(x) < 24.0 and z > -1420.0 and z < 220.0
+	if not runway_flat:
+		var relief := smoothstep(24.0, 56.0, absf(x))
+		height += (sin(x * 0.038) * cos(z * 0.026) * 3.2 + sin(x * 0.11 + z * 0.06) * 1.3) * relief
+		if absf(x) > 58.0:
+			height += sin(x * 0.021) * cos(z * 0.016) * 5.0
+		var outer := maxf(smoothstep(180.0, 280.0, absf(x)), maxf(smoothstep(-560.0, -760.0, z), smoothstep(340.0, 520.0, z)))
+		height += sin(x * 0.014 + 1.7) * cos(z * 0.011) * 4.4 * outer
+	height = _flatten_pad(height, x, z, 0.0, 52.0, 16.0)
+	height = _flatten_pad(height, x, z, -46.0, 2.0, 18.0)
+	height = _flatten_pad(height, x, z, 78.0, -148.0, 40.0)
+	height = _flatten_pad(height, x, z, -92.0, -168.0, 22.0)
+	height = _flatten_pad(height, x, z, -86.0, -62.0, 14.0)
+	height = _flatten_pad(height, x, z, 46.0, 74.0, 14.0)
+	height = _flatten_pad(height, x, z, -168.0, 108.0, 20.0)
+	height = _flatten_pad(height, x, z, 156.0, 118.0, 20.0)
+	height = _flatten_pad(height, x, z, -64.0, -28.0, 10.0)
+	height = _flatten_pad(height, x, z, 36.0, 58.0, 10.0)
+	height = _flatten_pad(height, x, z, -72.0, 36.0, 16.0)
+	height = _flatten_pad(height, x, z, 64.0, -18.0, 12.0)
+	height = _flatten_pad(height, x, z, -210.0, -70.0, 38.0)
+	height = _flatten_pad(height, x, z, 198.0, -210.0, 40.0)
+	height = _flatten_pad(height, x, z, -230.0, 190.0, 46.0)
+	height = _flatten_pad(height, x, z, 220.0, 150.0, 28.0)
+	height = _flatten_pad(height, x, z, 118.0, 86.0, 30.0)
+	height = _flatten_pad(height, x, z, -128.0, -300.0, 22.0)
+	height = _flatten_pad(height, x, z, 148.0, -310.0, 18.0)
+	height = _flatten_pad(height, x, z, 528.0, -34.0, 22.0, 67.2)
+	height = _flatten_pad(height, x, z, -54.0, -36.0, 22.0)
+	height = _flatten_pad(height, x, z, 46.0, -18.0, 16.0)
+	height = _flatten_pad(height, x, z, -132.0, 28.0, 28.0)
+	height = _flatten_pad(height, x, z, 168.0, 36.0, 32.0)
+	height = _flatten_pad(height, x, z, -148.0, -48.0, 36.0)
+	height = _flatten_pad(height, x, z, 148.0, -88.0, 24.0)
+	height = _flatten_pad(height, x, z, -108.0, 96.0, 18.0)
+	height = _flatten_pad(height, x, z, 58.0, 118.0, 22.0)
+	height = _flatten_pad(height, x, z, 36.0, 176.0, 26.0)
+	height = _flatten_pad(height, x, z, -64.0, 148.0, 18.0)
+	height = _flatten_pad(height, x, z, 112.0, 168.0, 24.0)
+	height = _flatten_pad(height, x, z, -188.0, 72.0, 18.0)
+	height = _flatten_pad(height, x, z, 210.0, -140.0, 24.0)
+	height = _flatten_pad(height, x, z, -430.0, -180.0, 28.0)
+	height = _flatten_pad(height, x, z, 390.0, 280.0, 28.0)
+	height = _flatten_pad(height, x, z, -440.0, 270.0, 26.0)
+	height = _flatten_pad(height, x, z, 360.0, -540.0, 24.0)
+	height = _flatten_pad(height, x, z, -360.0, -560.0, 30.0)
+	height = _flatten_pad(height, x, z, -286.0, -430.0, 32.0)
+	height = _flatten_pad(height, x, z, 268.0, 46.0, 54.0)
+	height = _flatten_pad(height, x, z, -96.0, 390.0, 32.0)
+	height = _flatten_pad(height, x, z, 310.0, -430.0, 22.0)
+	height = _flatten_pad(height, x, z, -340.0, 80.0, 20.0)
+	height = _flatten_pad(height, x, z, 198.0, -210.0, 36.0)
+	height = _flatten_pad(height, x, z, -210.0, -70.0, 34.0)
+	height = _flatten_pad(height, x, z, -230.0, 190.0, 42.0)
+	height = _flatten_pad(height, x, z, 300.0, 430.0, 34.0)
+	height = _flatten_pad(height, x, z, 420.0, -120.0, 32.0)
+	height = _flatten_pad(height, x, z, -620.0, -80.0, 36.0)
+	height = _flatten_pad(height, x, z, -540.0, 360.0, 30.0)
+	height = _flatten_pad(height, x, z, 180.0, 620.0, 32.0)
+	height = _flatten_pad(height, x, z, -80.0, -980.0, 30.0)
+	height = _flatten_pad(height, x, z, 470.0, -420.0, 26.0)
+	height = _flatten_pad(height, x, z, -640.0, -420.0, 28.0)
+	height = _flatten_pad(height, x, z, -200.0, 560.0, 28.0)
+	height = _flatten_pad(height, x, z, 80.0, 540.0, 18.0)
+	height = _flatten_pad(height, x, z, 86.0, 36.0, 22.0)
+	height = _flatten_pad(height, x, z, -118.0, -36.0, 18.0)
+	height = _flatten_pad(height, x, z, 132.0, 48.0, 28.0)
+	height = _flatten_pad(height, x, z, -128.0, 148.0, 26.0)
+	height = _flatten_pad(height, x, z, 210.0, 168.0, 36.0)
+	height = _flatten_pad(height, x, z, -168.0, -320.0, 34.0)
+	height = _flatten_pad(height, x, z, 248.0, -280.0, 32.0)
+	height = _flatten_pad(height, x, z, 108.0, -248.0, 18.0)
+	height = _flatten_pad(height, x, z, -36.0, -168.0, 20.0)
+	height = _flatten_pad(height, x, z, 156.0, -72.0, 20.0)
+	height = _flatten_pad(height, x, z, 560.0, 220.0, 52.0)
+	height = _flatten_pad(height, x, z, -760.0, 180.0, 40.0)
+	height = _flatten_pad(height, x, z, -788.0, 214.0, 24.0)
+	height = _flatten_pad(height, x, z, 240.0, 980.0, 42.0)
+	height = _flatten_pad(height, x, z, -118.0, -86.0, 24.0)
+	height = _flatten_pad(height, x, z, 126.0, -96.0, 28.0)
+	height = _flatten_pad(height, x, z, -96.0, 168.0, 22.0)
+	height = _flatten_pad(height, x, z, 104.0, 156.0, 22.0)
+	height = _flatten_pad(height, x, z, -320.0, -40.0, 26.0)
+	height = _flatten_pad(height, x, z, 340.0, -60.0, 26.0)
+	height = _flatten_pad(height, x, z, -720.0, -620.0, 32.0)
+	height = _flatten_pad(height, x, z, 620.0, -280.0, 30.0)
+	height = _flatten_pad(height, x, z, -180.0, -1320.0, 36.0)
+	height = _flatten_pad(height, x, z, 640.0, 640.0, 40.0)
+	height = _flatten_pad(height, x, z, -80.0, -980.0, 48.0)
+	height = _flatten_pad(height, x, z, -680.0, 520.0, 28.0)
+	height = _flatten_pad(height, x, z, 520.0, 780.0, 22.0)
+	height = _flatten_pad(height, x, z, -480.0, -860.0, 24.0)
+	height = _flatten_pad(height, x, z, 340.0, -160.0, 26.0)
+	height = _flatten_pad(height, x, z, -300.0, 720.0, 22.0)
+	height = _flatten_pad(height, x, z, 120.0, -1100.0, 28.0)
+	height = _flatten_pad(height, x, z, 700.0, -40.0, 26.0)
+	height = _flatten_pad(height, x, z, -540.0, -980.0, 26.0)
+	height = _flatten_pad(height, x, z, 628.0, -72.0, 28.0)
+	height = _flatten_pad(height, x, z, 612.0, 18.0, 30.0)
+	height = _flatten_pad(height, x, z, -640.0, 420.0, 48.0)
+	height = _flatten_pad(height, x, z, -700.0, -180.0, 42.0)
+	height = _flatten_pad(height, x, z, 480.0, -820.0, 40.0)
+	height = _flatten_pad(height, x, z, -700.0, 560.0, 36.0)
+	height = _flatten_pad(height, x, z, 620.0, 480.0, 28.0)
+	height = _flatten_pad(height, x, z, -180.0, 980.0, 22.0)
+	height = _flatten_pad(height, x, z, 80.0, -1400.0, 32.0)
+	height = _flatten_pad(height, x, z, -90.0, -1440.0, 24.0)
+	height = _flatten_pad(height, x, z, -860.0, 640.0, 36.0)
+	height = _flatten_pad(height, x, z, 760.0, 520.0, 40.0)
+	height = _flatten_pad(height, x, z, -820.0, -760.0, 34.0)
+	height = _flatten_pad(height, x, z, 740.0, -680.0, 32.0)
+	height = _flatten_pad(height, x, z, -120.0, 1120.0, 36.0)
+	height = _flatten_pad(height, x, z, 160.0, -1560.0, 34.0)
+	height = _flatten_pad(height, x, z, -640.0, 980.0, 30.0)
+	height = _flatten_pad(height, x, z, 680.0, 980.0, 30.0)
+	height = _flatten_pad(height, x, z, -520.0, 240.0, 28.0)
+	height = _flatten_pad(height, x, z, 500.0, -360.0, 32.0)
+	height = _flatten_pad(height, x, z, -360.0, -720.0, 34.0)
+	height = _flatten_pad(height, x, z, 430.0, 720.0, 28.0)
+	height = _flatten_pad(height, x, z, -540.0, -220.0, 24.0)
+	height = _flatten_pad(height, x, z, 560.0, 40.0, 26.0)
+	height = _flatten_pad(height, x, z, -200.0, 860.0, 30.0)
+	height = _flatten_pad(height, x, z, 180.0, 860.0, 28.0)
+	height = _flatten_pad(height, x, z, -280.0, 420.0, 40.0)
+	height = _flatten_pad(height, x, z, 320.0, -500.0, 40.0)
+	height = _flatten_pad(height, x, z, -700.0, 300.0, 36.0)
+	height = _flatten_pad(height, x, z, 300.0, 500.0, 28.0)
+	height = _flatten_pad(height, x, z, -110.0, -1380.0, 28.0)
+	height = _flatten_pad(height, x, z, 240.0, 300.0, 22.0)
+	height = _flatten_pad(height, x, z, -1040.0, 220.0, 36.0)
+	height = _flatten_pad(height, x, z, 980.0, -160.0, 34.0)
+	height = _flatten_pad(height, x, z, -920.0, -1180.0, 38.0)
+	height = _flatten_pad(height, x, z, 860.0, 1280.0, 36.0)
+	height = _flatten_pad(height, x, z, -240.0, 1480.0, 40.0)
+	height = _flatten_pad(height, x, z, 280.0, -1880.0, 36.0)
+	height = _flatten_pad(height, x, z, -1080.0, 860.0, 32.0)
+	height = _flatten_pad(height, x, z, 1020.0, 740.0, 32.0)
+	height = _flatten_pad(height, x, z, -760.0, 1320.0, 30.0)
+	height = _flatten_pad(height, x, z, 740.0, -1420.0, 30.0)
+	height = _flatten_pad(height, x, z, -82.0, 0.0, 22.0)
+	height = _flatten_pad(height, x, z, 102.0, -4.0, 20.0)
+	height = _flatten_pad(height, x, z, 90.0, -80.0, 18.0)
+	height = _flatten_pad(height, x, z, 78.0, -104.0, 28.0)
+	height = _flatten_pad(height, x, z, -82.0, -216.0, 36.0)
+	var basin_r := Vector2(x - 528.0, z + 40.0).length()
+	basin_r += sin(x * 0.11 + z * 0.07) * 7.0 + sin(x * 0.23 - z * 0.19) * 4.0
+	var basin := 1.0 - smoothstep(16.0, 52.0, basin_r)
+	if basin > 0.0:
+		height = lerpf(height, minf(height, 67.0), basin)
+	height = _ravine(height, x, z, -118.0, -86.0, 82.0, 67.0)
+	height = _ravine(height, x, z, 132.0, -210.0, 90.0, 66.5)
+	height = _ravine(height, x, z, 8.0, -1540.0, 280.0, 46.0)
+	height = _ravine(height, x, z, -780.0, -240.0, 210.0, 50.0)
+	height = _ravine(height, x, z, 820.0, -420.0, 200.0, 50.0)
+	height = _ravine(height, x, z, 210.0, -1040.0, 150.0, 47.0)
+	height = _ravine(height, x, z, -230.0, -900.0, 140.0, 48.0)
+	height = _ravine(height, x, z, -70.0, 210.0, 64.0, 55.0)
+	if edge > 1.04:
+		height = 38.0
 	return height
+
+func _ravine(height: float, x: float, z: float, cx: float, cz: float, radius: float, floor_h: float) -> float:
+	var dist := Vector2(x - cx, z - cz).length()
+	if dist >= radius:
+		return height
+	var weight := 1.0 - smoothstep(radius * 0.42, radius, dist)
+	return lerpf(height, minf(height, floor_h), weight)
+
+func _flatten_pad(height: float, x: float, z: float, px: float, pz: float, radius: float, target: float = 80.0) -> float:
+	var dist := Vector2(x - px, z - pz).length()
+	if dist >= radius:
+		return height
+	var weight := 1.0 - smoothstep(radius * 0.72, radius, dist)
+	return lerpf(height, target, weight)
 
 func _island_point(x_i: int, z_i: int, width: int, heights: PackedFloat32Array) -> Vector3:
 	var depth := heights.size() / width
-	var x := (x_i - width / 2) * 1.6
-	var z := (z_i - depth / 2) * 3.4 - 40.0
+	var x := (x_i - width / 2) * 3.4
+	var z := (z_i - depth / 2) * 5.2 - 40.0
 	return Vector3(x, heights[z_i * width + x_i], z)
 
 func _add_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
@@ -649,28 +1052,38 @@ func _triplanar(diff_path: String, nor_path: String, rough_path: String, uv_scal
 
 func _scatter_scenery() -> void:
 	var placements := [
-		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-28, 80, 10), 1.6, 20.0],
-		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(30, 80, -30), 1.3, 70.0],
-		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-34, 79.2, -90), 2.1, 10.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-46, 80, 24), 1.8, 20.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(42, 80, -30), 1.5, 70.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-54, 79.2, -90), 2.1, 10.0],
 		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(26, 80, 24), 1.4, 40.0],
 		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-24, 80, -60), 1.7, 120.0],
-		["res://assets/props/nature/rock_a.gltf", Vector3(22, 80, -8), 1.4, 15.0],
-		["res://assets/props/nature/rock_b.gltf", Vector3(-20, 80, 30), 1.6, 50.0],
-		["res://assets/props/nature/tree_a.gltf", Vector3(-32, 79.4, 48), 2.4, 0.0],
-		["res://assets/props/nature/tree_b.gltf", Vector3(33, 79.2, 8), 1.6, 25.0],
-		["res://assets/props/nature/tree_a.gltf", Vector3(-30, 79.6, 18), 2.0, 40.0],
-		["res://assets/props/nature/tree_b.gltf", Vector3(28, 79.4, 36), 1.45, 10.0],
-		["res://assets/props/nature/tree_a.gltf", Vector3(-36, 79.1, -24), 2.2, 70.0],
-		["res://assets/props/nature/tree_b.gltf", Vector3(31, 79.3, -48), 1.7, 55.0],
-		["res://assets/props/nature/bush.gltf", Vector3(-22, 79.8, 16), 1.5, 20.0],
-		["res://assets/props/nature/bush.gltf", Vector3(23, 79.7, 20), 1.35, 60.0],
-		["res://assets/props/nature/bush.gltf", Vector3(-21, 79.8, -36), 1.4, 15.0],
-		["res://assets/props/nature/rock_a.gltf", Vector3(18, 80, 44), 1.2, 30.0],
-		["res://assets/props/nature/rock_b.gltf", Vector3(-19, 80, -6), 1.3, 80.0],
-		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(26, 80, 52), 1.1, 25.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(38, 80, -8), 1.3, 15.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-38, 80, 34), 1.7, 50.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(-34, 79.4, 48), 1.15, 0.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(36, 79.2, 8), 1.05, 25.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(-32, 79.6, 18), 1.05, 40.0],
+		["res://assets/props/ph/dead_tree_trunk/dead_tree_trunk_1k.gltf", Vector3(30, 79.4, 36), 1.2, 10.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(-40, 79.1, -24), 1.1, 70.0],
+		["res://assets/models/tevy/dead-thornbush.glb", Vector3(33, 79.3, -48), 1.2, 55.0],
+		["res://assets/models/tevy/dead-thornbush.glb", Vector3(-26, 79.8, 16), 1.15, 20.0],
+		["res://assets/models/tevy/dead-thornbush.glb", Vector3(25, 79.7, 20), 1.1, 60.0],
+		["res://assets/models/tevy/dead-thornbush.glb", Vector3(-24, 79.8, -36), 1.05, 15.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(34, 80, 44), 1.2, 30.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(-42, 80, -6), 1.4, 80.0],
+		["res://assets/props/boulder/boulder_01_1k.gltf", Vector3(44, 80, 62), 1.2, 25.0],
+		["res://assets/models/tevy/rubble-heap-large.glb", Vector3(-13.4, 80.0, 36.5), 1.35, 18.0],
+		["res://assets/models/tevy/rubble-heap-medium.glb", Vector3(13.2, 80.0, 34.0), 1.25, 40.0],
+		["res://assets/models/tevy/wrecked-pickup.glb", Vector3(-14.6, 80.0, 24.0), 1.0, 72.0],
+		["res://assets/models/tevy/concrete-block-barricade.glb", Vector3(14.2, 80.0, 20.0), 1.15, 6.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(-13.8, 80.0, 40.0), 1.25, 15.0],
+		["res://assets/models/tevy/fallen-log.glb", Vector3(14.4, 80.0, 30.0), 1.2, 80.0],
+		["res://assets/models/tevy/scrap-wall-straight.glb", Vector3(-15.2, 80.0, 10.0), 1.0, 88.0],
+		["res://assets/models/tevy/tyre-stack.glb", Vector3(14.8, 80.0, 38.0), 1.1, 20.0],
+		["res://assets/models/tevy/rubble-heap-medium.glb", Vector3(-6.5, 80.0, 50.5), 0.9, 12.0],
+		["res://assets/models/tevy/rubble-heap-small.glb", Vector3(7.2, 80.0, 51.0), 1.0, 40.0],
 		["res://assets/props/deadtree/dead_tree_trunk_1k.gltf", Vector3(-29, 80, 38), 1.2, 90.0],
-		["res://assets/props/nature/tree_a.gltf", Vector3(36, 78.6, -70), 2.1, 80.0],
-		["res://assets/props/nature/bush.gltf", Vector3(-26, 79.6, -18), 1.3, 40.0],
+		["res://assets/models/tevy/dead-spruce.glb", Vector3(40, 78.6, -70), 1.1, 80.0],
+		["res://assets/models/tevy/dead-thornbush.glb", Vector3(-28, 79.6, -18), 1.1, 40.0],
 		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(-7.4, 80.0, 58.2), 1.3, 12.0],
 		["res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(7.0, 80.0, 56.4), 1.1, 40.0],
 		["res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-9.2, 80.0, 57.0), 1.0, 0.0],
@@ -682,58 +1095,233 @@ func _scatter_scenery() -> void:
 		_instance_model(item[0], pos, Vector3.ONE * float(item[2]), float(item[3]))
 
 func _add_runway_lights() -> void:
-	for i in 16:
-		for side in [-11.4, 11.4]:
-			var post := MeshInstance3D.new()
-			var post_mesh := CylinderMesh.new()
-			post_mesh.top_radius = 0.025
-			post_mesh.bottom_radius = 0.03
-			post_mesh.height = 0.28
-			post.mesh = post_mesh
-			post.position = Vector3(side, 80.2, 40 - i * 16)
-			var post_mat := StandardMaterial3D.new()
-			post_mat.albedo_color = Color(0.16, 0.16, 0.15)
-			post_mat.metallic = 0.4
-			post_mat.roughness = 0.45
-			post.material_override = post_mat
-			add_child(post)
-			var lamp := MeshInstance3D.new()
-			var mesh := SphereMesh.new()
-			mesh.radius = 0.055
-			mesh.height = 0.11
-			lamp.mesh = mesh
-			lamp.position = Vector3(side, 80.36, 40 - i * 16)
-			var mat := StandardMaterial3D.new()
-			mat.albedo_color = Color(0.95, 0.78, 0.42)
-			mat.emission_enabled = true
-			mat.emission = Color(0.95, 0.7, 0.32)
-			mat.emission_energy_multiplier = 2.2
-			lamp.material_override = mat
-			add_child(lamp)
+	# Broken posts only. A live strip of runway lamps reads as a working airfield.
+	for i in 18:
+		if i % 3 != 0:
+			continue
+		var side := -12.6 if i % 2 == 0 else 13.1
+		var post := MeshInstance3D.new()
+		var post_mesh := CylinderMesh.new()
+		post_mesh.top_radius = 0.03
+		post_mesh.bottom_radius = 0.045
+		post_mesh.height = 0.22 if i % 4 == 0 else 0.12
+		post.mesh = post_mesh
+		post.position = Vector3(side, 80.12, 48 - i * 28)
+		post.rotation_degrees = Vector3(18.0 if i % 4 == 0 else 62.0, float(i * 17), 8.0)
+		var post_mat := StandardMaterial3D.new()
+		post_mat.albedo_color = Color(0.18, 0.15, 0.12)
+		post_mat.metallic = 0.15
+		post_mat.roughness = 0.88
+		post.material_override = post_mat
+		add_child(post)
+
+func _add_broken_slabs() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 19
+	var z := 32.0
+	while z > -460.0:
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var x := side * rng.randf_range(9.2, 13.4)
+		var path := "res://assets/models/tevy/rubble-heap-small.glb"
+		if rng.randf() < 0.35:
+			path = "res://assets/models/tevy/rubble-heap-medium.glb"
+		elif rng.randf() < 0.2:
+			path = "res://assets/models/tevy/concrete-block-barricade.glb"
+		var scale := rng.randf_range(0.55, 1.05)
+		_instance_model(path, Vector3(x, 80.0, z), Vector3.ONE * scale, rng.randf_range(0.0, 360.0))
+		if rng.randf() < 0.4:
+			_instance_model("res://assets/models/tevy/rubble-heap-small.glb", Vector3(side * rng.randf_range(10.4, 14.2), 80.0, z + rng.randf_range(-1.5, 1.5)), Vector3.ONE * rng.randf_range(0.45, 0.9), rng.randf_range(0.0, 360.0))
+		z -= rng.randf_range(5.5, 11.0)
 
 func _add_runway_edges() -> void:
-	for side in [-10.4, 10.4]:
-		var edge := MeshInstance3D.new()
+	return
+
+func _billow_mesh(size: Vector2, cells: Vector2i, amp: float, seed: int) -> ArrayMesh:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.03
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 4
+	var nx := cells.x
+	var nz := cells.y
+	var heights := PackedFloat32Array()
+	heights.resize((nx + 1) * (nz + 1))
+	for z_i in nz + 1:
+		for x_i in nx + 1:
+			var wx := (float(x_i) / float(nx) - 0.5) * size.x
+			var wz := (float(z_i) / float(nz) - 0.5) * size.y
+			var h := noise.get_noise_2d(wx, wz) * amp
+			h += noise.get_noise_2d(wx * 2.15 + 80.0, wz * 2.15 - 40.0) * amp * 0.35
+			h = clampf(h, -amp * 0.85, amp * 0.85)
+			heights[z_i * (nx + 1) + x_i] = h
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z_i in nz:
+		for x_i in nx:
+			var corners := [
+				Vector2i(x_i, z_i),
+				Vector2i(x_i + 1, z_i),
+				Vector2i(x_i + 1, z_i + 1),
+				Vector2i(x_i, z_i + 1),
+			]
+			var pts: Array[Vector3] = []
+			for corner in corners:
+				var wx := (float(corner.x) / float(nx) - 0.5) * size.x
+				var wz := (float(corner.y) / float(nz) - 0.5) * size.y
+				pts.append(Vector3(wx, heights[corner.y * (nx + 1) + corner.x], wz))
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				var a: Vector3 = pts[tri[0]]
+				var b: Vector3 = pts[tri[1]]
+				var c: Vector3 = pts[tri[2]]
+				var normal := (b - a).cross(c - a).normalized()
+				if normal.y < 0.0:
+					normal = -normal
+				for point in [a, b, c]:
+					var lift := clampf((point.y + amp) / maxf(amp * 2.0, 0.1), 0.0, 1.0)
+					st.set_color(Color(0.55 + lift * 0.4, 0.58 + lift * 0.34, 0.48 + lift * 0.28))
+					st.set_normal(normal)
+					st.add_vertex(point)
+	return st.commit()
+
+func _fog_layer(mesh: ArrayMesh, height: float, color: Color, noise_scale: float, drift: float, wave_amp: float, priority: int = 0) -> void:
+	var fog := MeshInstance3D.new()
+	fog.mesh = mesh
+	fog.position = Vector3(0, height, -40)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/fog_sea.gdshader")
+	mat.render_priority = priority
+	mat.set_shader_parameter("fog_color", color)
+	mat.set_shader_parameter("noise_scale", noise_scale)
+	mat.set_shader_parameter("drift", drift)
+	mat.set_shader_parameter("wave_amp", wave_amp)
+	fog.material_override = mat
+	fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fog)
+
+func _add_fog_sea() -> void:
+	_fog_layer(_billow_mesh(Vector2(11200, 12400), Vector2i(96, 108), 4.2, 11), 51.0, Color(0.16, 0.19, 0.19, 1.0), 0.012, 0.008, 2.4, 0)
+	_fog_layer(_billow_mesh(Vector2(11400, 12600), Vector2i(140, 156), 3.4, 23), 59.0, Color(0.24, 0.28, 0.27, 1.0), 0.018, 0.012, 2.0, 1)
+	_fog_layer(_billow_mesh(Vector2(4200, 5200), Vector2i(160, 188), 1.8, 41), 65.2, Color(0.30, 0.33, 0.32, 1.0), 0.028, 0.016, 1.4, 2)
+	_add_basin_fog()
+	_add_ravine_fog()
+
+func _add_basin_fog() -> void:
+	var fog := MeshInstance3D.new()
+	fog.mesh = _billow_mesh(Vector2(220, 220), Vector2i(72, 72), 1.8, 19)
+	fog.position = Vector3(528.0, 72.2, -40.0)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/fog_sea.gdshader")
+	mat.render_priority = 3
+	mat.set_shader_parameter("fog_color", Color(0.26, 0.30, 0.29, 1.0))
+	mat.set_shader_parameter("crest_color", Color(0.34, 0.37, 0.35, 1.0))
+	mat.set_shader_parameter("shore_depth", 7.5)
+	mat.set_shader_parameter("noise_scale", 0.045)
+	mat.set_shader_parameter("drift", 0.02)
+	mat.set_shader_parameter("wave_amp", 1.4)
+	mat.set_shader_parameter("basin_center", Vector2(528.0, -40.0))
+	mat.set_shader_parameter("basin_radius", 78.0)
+	fog.material_override = mat
+	fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fog)
+	var veil := MeshInstance3D.new()
+	veil.mesh = _billow_mesh(Vector2(220, 220), Vector2i(48, 48), 1.2, 29)
+	veil.position = Vector3(528.0, 73.9, -40.0)
+	var veil_mat := ShaderMaterial.new()
+	veil_mat.shader = load("res://shaders/fog_sea.gdshader")
+	veil_mat.render_priority = 4
+	veil_mat.set_shader_parameter("fog_color", Color(0.33, 0.36, 0.34, 1.0))
+	veil_mat.set_shader_parameter("noise_scale", 0.05)
+	veil_mat.set_shader_parameter("drift", 0.028)
+	veil_mat.set_shader_parameter("wave_amp", 0.8)
+	veil_mat.set_shader_parameter("veil", 1.0)
+	veil_mat.set_shader_parameter("basin_center", Vector2(528.0, -40.0))
+	veil_mat.set_shader_parameter("basin_radius", 86.0)
+	veil.material_override = veil_mat
+	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(veil)
+
+func _add_ravine_fog() -> void:
+	var pockets := [
+		[Vector3(-118.0, 74.6, -86.0), 54.0],
+		[Vector3(132.0, 74.4, -210.0), 58.0],
+		[Vector3(8.0, 68.0, -1540.0), 240.0],
+		[Vector3(-780.0, 68.0, -240.0), 180.0],
+		[Vector3(820.0, 68.0, -420.0), 170.0],
+		[Vector3(210.0, 66.5, -1040.0), 140.0],
+		[Vector3(-230.0, 66.5, -900.0), 128.0],
+	]
+	for pocket in pockets:
+		var fog := MeshInstance3D.new()
+		var radius: float = pocket[1]
+		fog.mesh = _billow_mesh(Vector2(radius * 2.1, radius * 2.1), Vector2i(48, 48), 1.2, int(radius))
+		fog.position = pocket[0]
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://shaders/fog_sea.gdshader")
+		mat.render_priority = 3
+		mat.set_shader_parameter("fog_color", Color(0.25, 0.29, 0.28, 1.0))
+		mat.set_shader_parameter("crest_color", Color(0.33, 0.36, 0.34, 1.0))
+		mat.set_shader_parameter("shore_depth", 8.0)
+		mat.set_shader_parameter("noise_scale", 0.04)
+		mat.set_shader_parameter("drift", 0.018)
+		mat.set_shader_parameter("wave_amp", 1.0)
+		mat.set_shader_parameter("basin_center", Vector2(pocket[0].x, pocket[0].z))
+		mat.set_shader_parameter("basin_radius", radius)
+		fog.material_override = mat
+		fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(fog)
+
+func _add_far_islands() -> void:
+	var marks := [
+		["res://assets/models/tevy/cliff-face.glb", Vector3(-2780.0, 58.0, -720.0), 1.45, 20.0],
+		["res://assets/models/tevy/radio-mast-camp.glb", Vector3(-2820.0, 74.0, -760.0), 1.15, 12.0],
+		["res://assets/models/tevy/cooling-tower.glb", Vector3(-2860.0, 62.0, -680.0), 0.5, 18.0],
+		["res://assets/models/tevy/cliff-face.glb", Vector3(2720.0, 56.0, -420.0), 1.55, -40.0],
+		["res://assets/models/tevy/lattice-tv-tower.glb", Vector3(2760.0, 72.0, -460.0), 0.2, 0.0],
+		["res://assets/models/tevy/cliff-face.glb", Vector3(-280.0, 54.0, -3920.0), 1.7, 8.0],
+		["res://assets/models/tevy/steam-stack.glb", Vector3(-240.0, 78.0, -3940.0), 5.2, 0.0],
+		["res://assets/models/tevy/cliff-face.glb", Vector3(340.0, 55.0, 3820.0), 1.5, 160.0],
+		["res://assets/models/tevy/ruined-apartment-shell.glb", Vector3(370.0, 70.0, 3790.0), 1.15, 24.0],
+		["res://assets/models/tevy/gas-tanks.glb", Vector3(2820.0, 58.0, 560.0), 0.7, -20.0],
+	]
+	for mark in marks:
+		var node := _instance_model(mark[0], mark[1], Vector3.ONE * float(mark[2]), float(mark[3]))
+		if node:
+			node.name = "FarIsland"
+
+func _add_concrete_pads() -> void:
+	var pads := [
+		[Vector3(-46.0, 0.0, 2.0), Vector3(18.0, 0.08, 12.0), 90.0],
+		[Vector3(78.0, 0.0, -148.0), Vector3(24.0, 0.08, 30.0), -18.0],
+		[Vector3(-72.0, 0.0, 36.0), Vector3(16.0, 0.08, 14.0), 12.0],
+		[Vector3(-210.0, 0.0, -70.0), Vector3(36.0, 0.08, 28.0), 8.0],
+		[Vector3(198.0, 0.0, -210.0), Vector3(28.0, 0.08, 40.0), -24.0],
+		[Vector3(-230.0, 0.0, 190.0), Vector3(42.0, 0.08, 34.0), 16.0],
+		[Vector3(118.0, 0.0, 86.0), Vector3(28.0, 0.08, 18.0), 8.0],
+	]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load("res://assets/textures/stylized/ash_concrete.png")
+	mat.albedo_color = Color(0.62, 0.58, 0.50)
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_1k.jpg")
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.16, 0.16, 0.16)
+	mat.roughness = 0.96
+	mat.albedo_color = Color(0.18, 0.16, 0.13)
+	for pad in pads:
+		var slab := MeshInstance3D.new()
 		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.16, 0.015, 360)
-		edge.mesh = mesh
-		edge.position = Vector3(side, 80.088, -40)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.78, 0.74, 0.6)
-		mat.roughness = 0.72
-		edge.material_override = mat
-		add_child(edge)
+		mesh.size = pad[1]
+		slab.mesh = mesh
+		var pos: Vector3 = pad[0]
+		pos.y = _island_height(pos.x, pos.z) + 0.04
+		slab.position = pos
+		slab.rotation_degrees.y = pad[2]
+		slab.material_override = mat
+		add_child(slab)
 
 func _add_apron() -> void:
-	var line := MeshInstance3D.new()
-	var line_mesh := BoxMesh.new()
-	line_mesh.size = Vector3(0.12, 0.012, 10)
-	line.mesh = line_mesh
-	line.position = Vector3(-4.6, 80.09, 30)
-	var line_mat := StandardMaterial3D.new()
-	line_mat.albedo_color = Color(0.78, 0.62, 0.28)
-	line.material_override = line_mat
-	add_child(line)
+	return
 
 func _add_windsock() -> void:
 	var pole := MeshInstance3D.new()
@@ -742,38 +1330,100 @@ func _add_windsock() -> void:
 	pole_mesh.bottom_radius = 0.04
 	pole_mesh.height = 3.2
 	pole.mesh = pole_mesh
-	pole.position = Vector3(-14.5, 81.7, 18)
+	pole.position = Vector3(-14.5, 81.35, 18)
+	pole.rotation_degrees = Vector3(0, 0, 28)
 	var pole_mat := StandardMaterial3D.new()
-	pole_mat.albedo_color = Color(0.72, 0.72, 0.68)
-	pole_mat.metallic = 0.35
-	pole_mat.roughness = 0.4
+	pole_mat.albedo_color = Color(0.32, 0.28, 0.22)
+	pole_mat.metallic = 0.12
+	pole_mat.roughness = 0.86
 	pole.material_override = pole_mat
 	add_child(pole)
-	for i in 4:
+	for i in 2:
 		var band := MeshInstance3D.new()
 		var band_mesh := CylinderMesh.new()
-		band_mesh.top_radius = 0.16 - i * 0.025
-		band_mesh.bottom_radius = 0.18 - i * 0.025
-		band_mesh.height = 0.28
+		band_mesh.top_radius = 0.12 - i * 0.02
+		band_mesh.bottom_radius = 0.16 - i * 0.02
+		band_mesh.height = 0.22
 		band.mesh = band_mesh
-		band.rotation_degrees = Vector3(0, 0, 90)
-		band.position = Vector3(-14.15 + i * 0.28, 83.15, 18)
+		band.rotation_degrees = Vector3(18, 0, 72)
+		band.position = Vector3(-13.55 + i * 0.22, 82.55, 18.05)
 		var band_mat := StandardMaterial3D.new()
-		band_mat.albedo_color = Color(0.82, 0.28, 0.16) if i % 2 == 0 else Color(0.9, 0.88, 0.8)
+		band_mat.albedo_color = Color(0.48, 0.22, 0.14) if i % 2 == 0 else Color(0.55, 0.52, 0.44)
 		band.material_override = band_mat
 		add_child(band)
+
+func _dress_hangar_shell() -> void:
+	var iron := StandardMaterial3D.new()
+	iron.albedo_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_diff_1k.jpg")
+	iron.normal_enabled = true
+	iron.normal_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_nor_gl_1k.jpg")
+	iron.uv1_triplanar = true
+	iron.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	iron.albedo_color = Color(0.55, 0.42, 0.32)
+	iron.metallic = 0.42
+	iron.roughness = 0.66
+	for side in [-1.0, 1.0]:
+		var leaf := MeshInstance3D.new()
+		var leaf_mesh := BoxMesh.new()
+		leaf_mesh.size = Vector3(3.4, 5.6, 0.12)
+		leaf.mesh = leaf_mesh
+		leaf.position = Vector3(side * 10.4, 82.7, 41.2)
+		leaf.rotation_degrees = Vector3(0.0, side * 18.0, side * -8.0)
+		leaf.material_override = iron
+		add_child(leaf)
+	var heights := [3.2, 4.6, 2.4, 5.1, 3.8, 2.8, 4.2]
+	for i in heights.size():
+		var strip := MeshInstance3D.new()
+		var strip_mesh := BoxMesh.new()
+		var tall: float = heights[i]
+		strip_mesh.size = Vector3(2.6, tall, 0.1)
+		strip.mesh = strip_mesh
+		strip.position = Vector3(-9.1 + float(i) * 3.05, 86.0 + tall * 0.5, 63.2)
+		strip.material_override = iron
+		add_child(strip)
+
+func _drop_hangar_walls(hangar: Node) -> void:
+	if hangar == null:
+		return
+	for wall_name in ["Back", "Left", "Right"]:
+		var wall := hangar.find_child(wall_name, true, false) as Node3D
+		if wall == null:
+			continue
+		wall.scale.y = 13.2 if wall_name == "Back" else 6.0
+		wall.position.y = 6.6 if wall_name == "Back" else 3.0
+		if wall_name == "Back":
+			wall.scale.x = 22.2
+		else:
+			wall.scale.z = 24.6
+	var beam := hangar.find_child("Cube", true, false) as Node3D
+	if beam:
+		beam.visible = false
+	_dress_hangar_shell()
 
 func _restyle_hangar(hangar: Node) -> void:
 	if hangar == null:
 		return
 	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.18, 0.2, 0.2)
-	metal.metallic = 0.55
-	metal.roughness = 0.38
+	metal.albedo_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_diff_1k.jpg")
+	metal.normal_enabled = true
+	metal.normal_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_nor_gl_1k.jpg")
+	metal.uv1_triplanar = true
+	metal.albedo_color = Color(0.46, 0.38, 0.30)
+	metal.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	metal.metallic = 0.38
+	metal.roughness = 0.68
 	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color(0.12, 0.12, 0.11)
-	floor_mat.roughness = 0.7
+	floor_mat.albedo_texture = load("res://assets/textures/stylized/ash_mud.png")
+	floor_mat.normal_enabled = true
+	floor_mat.normal_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_1k.jpg")
+	floor_mat.uv1_triplanar = true
+	floor_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	floor_mat.albedo_color = Color(0.08, 0.07, 0.055)
+	floor_mat.roughness = 0.94
 	_apply_material(hangar, metal, floor_mat)
+	var floor_mesh := hangar.find_child("Floor", true, false) as MeshInstance3D
+	if floor_mesh:
+		floor_mesh.visible = false
 
 func _apply_material(node: Node, metal: Material, floor_mat: Material) -> void:
 	if node is MeshInstance3D:
@@ -791,12 +1441,278 @@ func _instance_model(path: String, pos: Vector3, scale: Vector3, yaw_deg: float)
 	node.scale = scale
 	node.rotation_degrees.y = yaw_deg
 	add_child(node)
+	_prepare_prop(node)
+	var low := path.to_lower()
+	if "barrier" in low or "rubble" in low or "fence" in low or "limestone" in low or "rock-outcrop" in low or "barricade" in low:
+		_grime(node, Color(0.58, 0.56, 0.5))
+	if "cliff-face" in low or "mossy-rocks" in low:
+		_ash_rock(node)
+	if "steel-drum-red" in low or "jerrycan" in low or "barrel" in low:
+		_rust_paint(node, Color(0.28, 0.16, 0.11))
+	if "wreck" in low or "sedan" in low or "truck" in low or "utility-vehicle" in low or "pickup" in low or "wrecked-bus" in low or "ambulance" in low or "helicopter" in low:
+		_rust_paint(node, Color(0.46, 0.40, 0.32))
+	if "gas-tanks" in low or "crane" in low or "cooling-tower" in low or "silo" in low:
+		_grime(node, Color(0.40, 0.32, 0.24))
+		_dull_metal(node)
+	if "dead-spruce" in low or "spooky-tree" in low or "dead_tree" in low or "thorn" in low:
+		_grime(node, Color(0.62, 0.58, 0.48))
+	if "grass" in low or "weed" in low or "shrub" in low:
+		_grime(node, Color(0.78, 0.74, 0.58))
 	return node
 
-func _collision_box(node_name: String, pos: Vector3, size: Vector3) -> void:
+func _ash_rock(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		if mesh.mesh:
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i)
+				if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
+					var copy := (source as BaseMaterial3D).duplicate() as BaseMaterial3D
+					var baked := _ash_texture(copy.albedo_texture)
+					if baked:
+						copy.albedo_texture = baked
+					copy.albedo_color = Color(0.78, 0.77, 0.72)
+					copy.roughness = maxf(copy.roughness, 0.88)
+					copy.metallic = 0.0
+					mesh.set_surface_override_material(i, copy)
+	for child in node.get_children():
+		_ash_rock(child)
+
+var _file_textures := {}
+
+func _file_texture(path: String) -> Texture2D:
+	if _file_textures.has(path):
+		return _file_textures[path]
+	var img := Image.new()
+	if img.load(path) != OK:
+		return null
+	var tex := ImageTexture.create_from_image(img)
+	_file_textures[path] = tex
+	return tex
+
+func _ash_texture(tex: Texture2D) -> Texture2D:
+	var path := String(tex.resource_path).to_lower()
+	if "cliff" in path:
+		var cliff := _file_texture("res://assets/textures/cliff_face_ash.png")
+		return cliff if cliff else tex
+	if "mossy" in path:
+		var moss := _file_texture("res://assets/textures/mossy_rocks_ash.png")
+		return moss if moss else tex
+	return tex
+
+func _dull_metal(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		if mesh.mesh:
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i)
+				if source == null:
+					source = mesh.mesh.surface_get_material(i)
+				if source is BaseMaterial3D:
+					var copy := (source as BaseMaterial3D).duplicate() as BaseMaterial3D
+					copy.metallic = minf(copy.metallic, 0.45)
+					copy.roughness = maxf(copy.roughness, 0.72)
+					copy.albedo_color = copy.albedo_color * Color(0.62, 0.52, 0.42)
+					mesh.set_surface_override_material(i, copy)
+				else:
+					var rust := StandardMaterial3D.new()
+					rust.albedo_texture = load("res://assets/textures/pbr/rusty_metal_02/rusty_metal_02_diff_1k.jpg")
+					rust.albedo_color = Color(0.46, 0.32, 0.22)
+					rust.roughness = 0.92
+					rust.metallic = 0.12
+					mesh.set_surface_override_material(i, rust)
+	for child in node.get_children():
+		_dull_metal(child)
+
+func _rust_paint(node: Node, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		if mesh.mesh:
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i)
+				var painted := StandardMaterial3D.new()
+				painted.roughness = 0.78
+				painted.metallic = 0.18
+				painted.albedo_color = tint
+				if source is BaseMaterial3D:
+					var base := source as BaseMaterial3D
+					painted.albedo_texture = base.albedo_texture
+					if base.roughness_texture:
+						painted.roughness_texture = base.roughness_texture
+					if base.metallic_texture:
+						painted.metallic_texture = base.metallic_texture
+					if base.normal_texture:
+						painted.normal_enabled = true
+						painted.normal_texture = base.normal_texture
+						painted.normal_scale = 0.7
+				mesh.set_surface_override_material(i, painted)
+	for child in node.get_children():
+		_rust_paint(child, tint)
+
+func _grime(node: Node, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mesh := node as MeshInstance3D
+		if mesh.mesh:
+			for i in mesh.mesh.get_surface_count():
+				var source := mesh.get_active_material(i)
+				if source is BaseMaterial3D:
+					var copy := (source as BaseMaterial3D).duplicate() as BaseMaterial3D
+					copy.albedo_color = copy.albedo_color * tint
+					copy.roughness = maxf(copy.roughness, 0.82)
+					mesh.set_surface_override_material(i, copy)
+	for child in node.get_children():
+		_grime(child, tint)
+
+func _prepare_prop(node: Node) -> void:
+	if node is RigidBody3D:
+		var body := node as RigidBody3D
+		body.freeze = true
+		body.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		body.collision_layer = 0
+		body.collision_mask = 0
+	if node is MeshInstance3D:
+		_prepare_mesh(node as MeshInstance3D)
+	for child in node.get_children():
+		_prepare_prop(child)
+
+func _prepare_mesh(mesh: MeshInstance3D) -> void:
+	if mesh.mesh == null:
+		return
+	var mesh_key := String(mesh.name).to_lower()
+	for i in mesh.mesh.get_surface_count():
+		var source := mesh.get_active_material(i)
+		if source == null:
+			var fallback := StandardMaterial3D.new()
+			fallback.albedo_color = Color(0.28, 0.25, 0.2)
+			fallback.roughness = 0.9
+			mesh.set_surface_override_material(i, fallback)
+			continue
+		var mat_key := String(source.resource_name).to_lower()
+		var tex_key := ""
+		if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
+			tex_key = String((source as BaseMaterial3D).albedo_texture.resource_path).to_lower()
+		var key := mesh_key + " " + mat_key + " " + tex_key
+		if source is BaseMaterial3D:
+			var copy := (source as BaseMaterial3D).duplicate() as BaseMaterial3D
+			var changed := false
+			if copy.emission_enabled or copy.emission_energy_multiplier > 0.01 or copy.emission_texture:
+				copy.emission_enabled = false
+				copy.emission_energy_multiplier = 0.0
+				copy.emission_texture = null
+				changed = true
+			var chain_wire := ("chainlink" in key and "wire" in key) or "fence_wire" in key or "chainlink_fence_wire" in key or ("fence" in key and "wire" in key)
+			var foliage := "shrub" in key or "weed" in key or "grass" in key or "leaf" in key or "thorn" in key or "needle" in key or "mesh_site" in key
+			var see_through := copy.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or chain_wire or foliage
+			if see_through and copy.albedo_texture:
+				if chain_wire or (_texture_needs_luma_cutout(copy.albedo_texture) and not foliage):
+					var cut := ShaderMaterial.new()
+					cut.shader = load("res://shaders/cutout.gdshader")
+					cut.set_shader_parameter("albedo_tex", copy.albedo_texture)
+					cut.set_shader_parameter("cutoff", 0.14 if chain_wire else 0.22)
+					cut.set_shader_parameter("tint", Color(0.55, 0.52, 0.44) if chain_wire else Color(0.28, 0.27, 0.2))
+					mesh.set_surface_override_material(i, cut)
+					continue
+				copy.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				copy.alpha_scissor_threshold = 0.38
+				copy.cull_mode = BaseMaterial3D.CULL_DISABLED
+				copy.metallic = minf(copy.metallic, 0.08)
+				copy.roughness = maxf(copy.roughness, 0.78)
+				changed = true
+			if foliage or "thorn_twig" in key or "thorn_leaves" in key or "thorn_spine" in key or "deadwood" in key:
+				copy.albedo_color = copy.albedo_color * Color(0.62, 0.58, 0.46)
+				copy.roughness = maxf(copy.roughness, 0.86)
+				copy.metallic = 0.0
+				changed = true
+			if "barrier" in key or "rock_moss" in key or "namaqualand" in key or "mossy" in key or "rubble" in key or "fence" in key or "barricade" in key:
+				copy.albedo_color = copy.albedo_color * Color(0.7, 0.66, 0.58)
+				copy.roughness = maxf(copy.roughness, 0.86)
+				copy.metallic = 0.0
+				changed = true
+			if "barrel" in key or "canister" in key:
+				copy.albedo_color = copy.albedo_color * Color(0.42, 0.36, 0.28)
+				copy.roughness = maxf(copy.roughness, 0.82)
+				copy.metallic = minf(copy.metallic, 0.2)
+				changed = true
+			if not foliage and copy.albedo_color.r > 0.82 and copy.albedo_color.g > 0.82 and copy.albedo_color.b > 0.78:
+				copy.albedo_color = copy.albedo_color * Color(0.58, 0.54, 0.46)
+				copy.roughness = maxf(copy.roughness, 0.78)
+				copy.metallic = minf(copy.metallic, 0.22)
+				changed = true
+			if changed:
+				mesh.set_surface_override_material(i, copy)
+
+func _texture_needs_luma_cutout(tex: Texture2D) -> bool:
+	if tex == null:
+		return false
+	var key := tex.get_rid()
+	if _cutout_cache.has(key):
+		return bool(_cutout_cache[key])
+	var needs := false
+	var img := tex.get_image()
+	if img:
+		if img.is_compressed():
+			img.decompress()
+		needs = img.detect_alpha() == Image.ALPHA_NONE
+	_cutout_cache[key] = needs
+	return needs
+
+func seat_model(node: Node3D, radius: float) -> void:
+	if node == null:
+		return
+	var box := _world_aabb(node)
+	if box.size.length() < 0.05:
+		return
+	var cx := node.global_position.x
+	var cz := node.global_position.z
+	var reach := maxf(radius, 2.0)
+	var ground := _island_height(cx, cz)
+	ground = minf(ground, _island_height(cx + reach, cz))
+	ground = minf(ground, _island_height(cx - reach, cz))
+	ground = minf(ground, _island_height(cx, cz + reach))
+	ground = minf(ground, _island_height(cx, cz - reach))
+	ground = minf(ground, _island_height(cx + reach * 0.7, cz + reach * 0.7))
+	ground = minf(ground, _island_height(cx - reach * 0.7, cz - reach * 0.7))
+	var bottom := box.position.y
+	var delta := (ground - 0.14) - bottom
+	if absf(delta) > 0.04 and absf(delta) < 36.0:
+		node.global_position.y += delta
+
+func _world_aabb(node: Node) -> AABB:
+	var box := AABB()
+	var started := false
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var current: Node = stack.pop_back()
+		if current is MeshInstance3D:
+			var mesh := current as MeshInstance3D
+			if mesh.mesh:
+				var local := mesh.get_aabb()
+				var xf := mesh.global_transform
+				var corners := [
+					xf * local.position,
+					xf * (local.position + Vector3(local.size.x, 0, 0)),
+					xf * (local.position + Vector3(0, local.size.y, 0)),
+					xf * (local.position + Vector3(0, 0, local.size.z)),
+					xf * (local.position + Vector3(local.size.x, local.size.y, 0)),
+					xf * (local.position + Vector3(local.size.x, 0, local.size.z)),
+					xf * (local.position + Vector3(0, local.size.y, local.size.z)),
+					xf * (local.position + local.size),
+				]
+				for corner in corners:
+					if not started:
+						box = AABB(corner, Vector3.ZERO)
+						started = true
+					else:
+						box = box.expand(corner)
+		for child in current.get_children():
+			stack.append(child)
+	return box
+
+func _collision_box(node_name: String, pos: Vector3, size: Vector3, yaw_deg: float = 0.0) -> void:
 	var body := StaticBody3D.new()
 	body.name = node_name
 	body.position = pos
+	body.rotation_degrees.y = yaw_deg
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -848,22 +1764,40 @@ func _spawn_repair_route() -> void:
 	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-14.4, 80.0, 8.4), Vector3.ONE, 0.0)
 	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-13.3, 80.0, 7.4), Vector3.ONE, 25.0)
 	_collision_box("Generator", Vector3(-8.2, 80.7, 49.5), Vector3(1.4, 1.3, 1.1))
-	_instance_model("res://assets/props/barrel/Barrel_01_1k.gltf", Vector3(-8.2, 80.0, 49.5), Vector3.ONE * 1.15, 0.0)
-	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", Vector3(40.5, 80.0, -22.0), Vector3.ONE * 1.2, 18.0)
-	_add_item("wing_kit", "листы и заклёпки", Vector3(-7.2, 81.25, 60.5), Vector3(0.8, 0.25, 0.5), Color(0.7, 0.72, 0.68))
+	var can_spot := Vector3(528.0, 0.0, -40.0)
+	can_spot.y = _island_height(can_spot.x, can_spot.z)
+	_instance_model("res://assets/props/crate/wooden_crate_01_1k.gltf", can_spot, Vector3.ONE * 1.2, 18.0)
+	_add_item("wing_kit", "листы и заклёпки", Vector3(-7.2, 80.72, 60.5), Vector3(0.8, 0.25, 0.5), Color(0.7, 0.72, 0.68))
 	_add_item("gear_kit", "пружина и покрышка", Vector3(9.5, 80.45, 18.0), Vector3(0.7, 0.45, 0.7), Color(0.15, 0.15, 0.16))
-	_add_item("fuel_kit", "шланг и фильтр", Vector3(-14.0, 82.1, 8.0), Vector3(0.7, 0.3, 0.4), Color(0.2, 0.35, 0.55))
-	_add_item("starter_kit", "стартер и свечи", Vector3(7.2, 81.25, 56.0), Vector3(0.55, 0.4, 0.45), Color(0.45, 0.35, 0.2))
+	var hose_y := _island_height(-22.4, -6.2) + 0.32
+	_add_item("fuel_kit", "шланг и фильтр", Vector3(-22.4, hose_y, -6.2), Vector3(0.7, 0.3, 0.4), Color(0.2, 0.35, 0.55))
+	_add_item("starter_kit", "стартер и свечи", Vector3(7.2, 80.78, 56.0), Vector3(0.55, 0.4, 0.45), Color(0.45, 0.35, 0.2))
 	var battery := _add_item("battery", "аккумулятор 12В", Vector3(-8.2, 81.55, 49.5), Vector3(0.55, 0.4, 0.4), Color(0.15, 0.18, 0.22))
 	battery.locked = true
 	battery.lock_hint = "АКБ разряжен. E у генератора — зарядить"
-	_add_item("mask", "противогаз", Vector3(3.6, 80.55, 55.5), Vector3(0.4, 0.35, 0.45), Color(0.25, 0.28, 0.22))
-	var can_a := _add_item("fuel_can", "канистра 20 л", Vector3(40.2, 81.05, -21.4), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
-	var can_b := _add_item("fuel_can", "канистра 20 л", Vector3(41.3, 81.05, -22.6), Vector3(0.4, 0.55, 0.3), Color(0.55, 0.18, 0.12))
+	_add_item("mask", "противогаз", Vector3(5.4, 81.42, 43.4), Vector3(0.55, 0.7, 0.45), Color(0.25, 0.28, 0.22))
+	var mask_lamp := OmniLight3D.new()
+	mask_lamp.position = Vector3(5.4, 82.35, 43.4)
+	mask_lamp.light_energy = 1.8
+	mask_lamp.omni_range = 5.5
+	mask_lamp.light_color = Color(1.0, 0.7, 0.38)
+	add_child(mask_lamp)
+	var mask_hook := _instance_model("res://assets/props/ph/hanging_industrial_lamp/hanging_industrial_lamp_1k.gltf", Vector3(5.4, 82.55, 43.4), Vector3.ONE * 0.85, 200.0)
+	if mask_hook:
+		mask_hook.rotation_degrees.x = 180.0
+	var can_y := _island_height(528.0, -40.0)
+	var can_a := _add_item("fuel_can", "канистра 20 л", Vector3(527.6, can_y + 1.45, -39.2), Vector3(0.55, 0.7, 0.4), Color(0.42, 0.2, 0.12))
+	var can_b := _add_item("fuel_can", "канистра 20 л", Vector3(528.8, can_y + 1.45, -40.6), Vector3(0.55, 0.7, 0.4), Color(0.42, 0.2, 0.12))
 	can_a.locked = true
 	can_b.locked = true
 	can_a.lock_hint = "У кромки тумана нужен противогаз"
 	can_b.lock_hint = "У кромки тумана нужен противогаз"
+	var rim_light := OmniLight3D.new()
+	rim_light.position = Vector3(522.0, can_y + 3.4, -38.0)
+	rim_light.light_energy = 3.2
+	rim_light.omni_range = 28.0
+	rim_light.light_color = Color(0.72, 0.76, 0.62)
+	add_child(rim_light)
 
 func _add_item(id: String, title: String, pos: Vector3, size: Vector3, color: Color) -> WorldItem:
 	var item := WorldItem.new()
@@ -959,6 +1893,8 @@ func _ensure_inputs() -> void:
 	_bind_key("wheel_brake", KEY_SPACE)
 	_bind_key("battery", KEY_M)
 	_bind_key("starter", KEY_B)
+	_bind_key("trim_up", KEY_BRACKETRIGHT)
+	_bind_key("trim_down", KEY_BRACKETLEFT)
 
 func _bind_key(action: String, keycode: Key) -> void:
 	if not InputMap.has_action(action):

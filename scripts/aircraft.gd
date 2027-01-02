@@ -28,9 +28,17 @@ var fueled := false
 var cabin: Node3D
 var panel: CabinPanel
 
-const STALL_SPEED := 16.0
-const ROTATE_SPEED := 20.0
+const STALL_SPEED := 17.0
+const ROTATE_SPEED := 23.0
 const FUEL_CAPACITY := 80.0
+const MASS := 900.0
+const MAX_SINK := 4.6
+
+var pitch_rate := 0.0
+var roll_rate := 0.0
+var yaw_rate := 0.0
+var pitch_trim := 0.0
+var wind := Vector3(1.15, 0.0, 0.0)
 
 func _ready() -> void:
 	collision_layer = 2
@@ -49,7 +57,7 @@ func _ready() -> void:
 		cabin.name = "CabinInterior"
 		add_child(cabin)
 		_finish_cabin_materials(cabin)
-	_add_box_collision(Vector3(0, 0.62, 0), Vector3(2.2, 2.64, 8.4))
+	_add_box_collision(Vector3(0, 1.36, 0), Vector3(2.2, 2.64, 8.4))
 	_build_walkable_cabin()
 	panel = CabinPanel.new()
 	panel.name = "CabinPanel"
@@ -64,7 +72,7 @@ func _ready() -> void:
 	cabin_fill.omni_range = 2.6
 	cabin_fill.shadow_enabled = false
 	add_child(cabin_fill)
-	floor_snap_length = 0.6
+	floor_snap_length = 0.35
 	up_direction = Vector3.UP
 
 func door_point() -> Vector3:
@@ -256,6 +264,9 @@ func set_piloted(value: bool) -> void:
 func toggle_parking_brake() -> void:
 	parking_brake = not parking_brake
 
+func nudge_trim(amount: float) -> void:
+	pitch_trim = clampf(pitch_trim + amount * 0.7, -0.08, 0.1)
+
 func toggle_battery() -> void:
 	if not battery_installed:
 		return
@@ -359,63 +370,184 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if engine_on:
-		var burn := 0.08 + throttle * 0.18
+		var burn := 0.004 + throttle * 0.019
 		if not fuel_system_ok:
 			burn *= 4.0
 		fuel_liters = maxf(fuel_liters - burn * delta, 0.0)
 		if fuel_liters <= 0.0:
 			engine_on = false
 			throttle = 0.0
+	var flying := airborne
+	floor_snap_length = 0.0 if airborne else 0.35
 	if airborne:
 		_fly(delta)
 	else:
 		_roll(delta)
 	move_and_slide()
-	speed = Vector3(velocity.x, 0.0, velocity.z).length()
-	if airborne and is_on_floor() and vertical_speed <= 0.2 and global_position.y < 82.2:
+	var air := velocity - (wind if flying else Vector3.ZERO)
+	speed = Vector3(air.x, 0.0, air.z).length()
+	if airborne and is_on_floor() and vertical_speed <= 0.2:
+		if vertical_speed < -MAX_SINK or absf(rotation.z) > deg_to_rad(14.0) or speed > 44.0 or rotation.x < deg_to_rad(-10.0):
+			gear_ok = false
 		airborne = false
 		vertical_speed = 0.0
-		rotation.x = 0.0
-		rotation.z = 0.0
+		speed *= 0.9
+		pitch_rate = 0.0
+		roll_rate = 0.0
+
+func _mass() -> float:
+	return MASS + fuel_liters * 1.15
+
+func _rotate_speed() -> float:
+	return ROTATE_SPEED * sqrt(_mass() / (MASS + 46.0))
+
+func _stall_speed() -> float:
+	return STALL_SPEED * sqrt(_mass() / (MASS + 46.0))
+
+func _agl() -> float:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return 90.0
+	var query := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.6, global_position + Vector3.DOWN * 90.0, 1)
+	query.exclude = [get_rid()]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return 90.0
+	return maxf(global_position.y - float(hit.position.y), 0.0)
 
 func _roll(delta: float) -> void:
-	var target := 0.0
+	var thrust := 0.0
 	if engine_on:
-		target = throttle * (28.0 if gear_ok else 11.0)
-	if brake_on or not engine_on:
-		speed = move_toward(speed, 0.0, 16.0 * delta)
-	else:
-		speed = move_toward(speed, target, 7.5 * delta)
+		thrust = throttle * 3900.0 * maxf(1.0 - speed / 68.0, 0.18)
+		if not gear_ok:
+			thrust *= 0.32
+	var drag := 22.0 * speed + 1.05 * speed * speed
+	var rolling := 280.0 + speed * 6.0
+	if brake_on:
+		rolling += 6200.0
+	elif not engine_on:
+		rolling += 780.0
+	var accel := (thrust - drag - rolling) / _mass()
+	speed = maxf(speed + accel * delta, 0.0)
 	if piloted:
-		rotate_y(-yaw_input * delta * 0.7)
-		if wing_ok and gear_ok and speed > ROTATE_SPEED and pitch_input > 0.25:
+		var steer := 0.42 + clampf(speed / 20.0, 0.0, 0.38)
+		if speed > 0.6:
+			yaw_rate = lerpf(yaw_rate, -yaw_input * steer, 1.0 - exp(-delta * 4.2))
+			rotate_y(yaw_rate * delta)
+		else:
+			yaw_rate = 0.0
+		var rotate_at := _rotate_speed()
+		if wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.78:
+			var rise := clampf((speed - rotate_at * 0.78) / maxf(rotate_at * 0.22, 0.5), 0.0, 1.0)
+			rotation.x = lerpf(rotation.x, deg_to_rad(8.0) * rise, 1.0 - exp(-delta * 4.0))
+		if wing_ok and gear_ok and speed > rotate_at and pitch_input > 0.2:
 			airborne = true
 			departed = true
-			vertical_speed = 2.4
-			rotation.x = deg_to_rad(-8.0)
+			vertical_speed = 2.0
+			rotation.x = maxf(rotation.x, deg_to_rad(8.6))
+			floor_snap_length = 0.0
+			velocity.y = vertical_speed
+		elif not (wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.78):
+			rotation.x = lerpf(rotation.x, 0.0, 1.0 - exp(-delta * 3.4))
+			rotation.z = lerpf(rotation.z, 0.0, 1.0 - exp(-delta * 3.4))
+	else:
+		yaw_rate = 0.0
+		rotation.x = lerpf(rotation.x, 0.0, 1.0 - exp(-delta * 2.2))
+		rotation.z = lerpf(rotation.z, 0.0, 1.0 - exp(-delta * 2.2))
 	var forward := -global_transform.basis.z
-	velocity = Vector3(forward.x, 0.0, forward.z).normalized() * speed
-	velocity.y = 0.0 if is_on_floor() else -0.4
+	var heading := Vector3(forward.x, 0.0, forward.z)
+	if heading.length() < 0.05:
+		heading = Vector3(0, 0, -1)
+	heading = heading.normalized()
+	var side := Vector3(-heading.z, 0.0, heading.x)
+	var lateral := velocity.dot(side) * exp(-delta * 5.2)
+	velocity = heading * speed + side * lateral
+	if airborne:
+		velocity.y = vertical_speed
+	else:
+		velocity.y = 0.0 if is_on_floor() else -0.4
 
 func _fly(delta: float) -> void:
-	var cruise := 14.0 + throttle * 14.0
-	speed = move_toward(speed, cruise, 6.0 * delta)
+	var thrust := 0.0
+	if engine_on:
+		thrust = throttle * 3700.0 * maxf(1.0 - speed / 74.0, 0.12)
+	var local_vel := global_transform.basis.inverse() * (velocity - wind)
+	var alpha := rotation.x
+	if local_vel.length() > 4.0:
+		alpha = atan2(-local_vel.y, maxf(-local_vel.z, 1.0))
+	var cl := clampf(0.32 + alpha * 4.4, -0.15, 1.45)
+	if alpha > 0.27:
+		cl = lerpf(1.45, 0.95, clampf((alpha - 0.27) / 0.12, 0.0, 1.0))
+	if not wing_ok:
+		cl *= 0.55
+	var q := speed * speed
+	var lift_acc := (q / (ROTATE_SPEED * ROTATE_SPEED)) * (cl / 0.82) * 9.81 * ((MASS + 28.8) / _mass())
+	var agl := _agl()
+	var ge := pow(clampf(1.0 - agl / 8.0, 0.0, 1.0), 2.0)
+	if not wing_ok or speed < _stall_speed() or (wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5):
+		ge = 0.0
+	lift_acc *= 1.0 + ge * 0.12
+	var slip := 0.0
+	if speed > 6.0:
+		slip = local_vel.x / speed
+	var drag := 26.0 + (0.95 + cl * cl * 0.72 * (1.0 - 0.4 * ge) + absf(slip) * 0.55) * speed * speed
+	if not wing_ok:
+		drag *= 1.35
+	var path_accel := -9.81 * vertical_speed / maxf(speed, 10.0)
+	speed = maxf(speed + ((thrust - drag) / _mass() + path_accel) * delta, 0.0)
+	var stall_speed := _stall_speed()
+	var pulled_stall := piloted and pitch_input > 0.9 and agl > 3.0 and (speed < stall_speed + 2.4 or alpha > 0.26)
+	var stalled_now := speed < stall_speed or not wing_ok or (wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5) or pulled_stall
 	if piloted:
-		rotate_y(-roll_input * delta * 0.9)
-		rotate_y(-yaw_input * delta * 0.35)
-		rotation.z = lerpf(rotation.z, -roll_input * 0.45, 1.0 - exp(-delta * 4.0))
-		rotation.x = lerpf(rotation.x, -pitch_input * 0.35, 1.0 - exp(-delta * 3.0))
-		vertical_speed = lerpf(vertical_speed, pitch_input * 7.0 - 0.4, 1.0 - exp(-delta * 2.2))
+		var authority := clampf((speed - 12.0) / 9.0, 0.25, 1.0)
+		var pitch_target := pitch_input * 0.27 * authority + pitch_trim
+		if absf(pitch_input) < 0.04:
+			var hold := lerpf(5.0, 0.5, smoothstep(22.0, 34.0, speed))
+			pitch_target = deg_to_rad(hold) * authority + pitch_trim
+		if stalled_now and agl > 4.0:
+			pitch_target = minf(pitch_target, deg_to_rad(-12.0))
+		var roll_target := -roll_input * 0.55 * authority
+		if stalled_now and agl > 3.0:
+			var drop_sign := -1.0 if rotation.z <= 0.0 else 1.0
+			roll_target = deg_to_rad(22.0) * drop_sign + roll_input * 0.08
+			authority *= 0.28
+		pitch_rate = lerpf(pitch_rate, (pitch_target - rotation.x) * 1.8, 1.0 - exp(-delta * 3.6))
+		roll_rate = lerpf(roll_rate, (roll_target - rotation.z) * 2.2, 1.0 - exp(-delta * 4.4))
+		rotation.x = clampf(rotation.x + pitch_rate * delta, deg_to_rad(-18.0), deg_to_rad(22.0))
+		rotation.z = clampf(rotation.z + roll_rate * delta, deg_to_rad(-38.0), deg_to_rad(38.0))
+		var turn := 9.81 * tan(rotation.z) / maxf(speed, 16.0) - yaw_input * 0.22 * authority - slip * 0.35
+		rotate_y(turn * delta)
+		speed = maxf(speed - absf(rotation.z) * 1.8 * delta, 0.0)
+		var climb := (lift_acc - 9.81) * 0.72 - maxf(-rotation.x, 0.0) * 3.2
+		climb -= absf(rotation.z) * 1.4
+		if throttle < 0.20:
+			climb -= 3.8
+		if wing_ok and not stalled_now and agl < 6.0 and vertical_speed < 0.0 and pitch_input > 0.05:
+			climb += (6.0 - agl) * 0.22
+		vertical_speed = lerpf(vertical_speed, climb, 1.0 - exp(-delta * 1.5))
 	else:
-		vertical_speed -= 2.0 * delta
-	if speed < STALL_SPEED or not wing_ok:
-		vertical_speed -= 6.0 * delta
-	vertical_speed = clampf(vertical_speed, -12.0, 8.0)
+		rotation.x = lerpf(rotation.x, deg_to_rad(-6.0), 1.0 - exp(-delta * 0.8))
+		vertical_speed -= 3.4 * delta
+	var aoa_stall := wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5
+	if speed < stall_speed or not wing_ok or aoa_stall or pulled_stall:
+		var stall := clampf((stall_speed - speed) / stall_speed, 0.0, 1.0)
+		if aoa_stall:
+			stall = maxf(stall, clampf((alpha - 0.3) / 0.1, 0.2, 1.0))
+		if pulled_stall:
+			stall = maxf(stall, 0.55)
+		vertical_speed -= (3.8 + stall * 6.5) * delta
+		rotation.x = lerpf(rotation.x, deg_to_rad(-12.0), 1.0 - exp(-delta * 1.2))
+		var drop := -1.0 if rotation.z <= 0.0 else 1.0
+		rotation.z = lerpf(rotation.z, deg_to_rad(24.0) * stall * drop, 1.0 - exp(-delta * 1.35))
+	vertical_speed = clampf(vertical_speed, -12.0, 6.2)
 	var forward := -global_transform.basis.z
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	if flat.length() < 0.05:
 		flat = Vector3(0, 0, -1)
-	velocity = flat.normalized() * speed
+	var side := Vector3(-flat.z, 0.0, flat.x)
+	if side.length() < 0.05:
+		side = Vector3.RIGHT
+	velocity = flat.normalized() * speed + wind + side.normalized() * slip * speed * 0.28
 	velocity.y = vertical_speed
 
 func _finish_airframe(node: Node) -> void:
@@ -428,16 +560,24 @@ func _finish_airframe(node: Node) -> void:
 				if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
 					var painted := source as BaseMaterial3D
 					mat.albedo_texture = painted.albedo_texture
-					mat.albedo_color = Color(0.46, 0.47, 0.44)
-					mat.roughness = 0.56
-					mat.metallic = 0.08
+					mat.albedo_color = Color(0.30, 0.28, 0.23)
+					mat.roughness = 0.84
+					mat.metallic = 0.22
+					mat.metallic_specular = 0.16
+					var orm := load("res://assets/models/light_aircraft_open_orm.jpg") as Texture2D
+					if orm:
+						mat.roughness_texture = orm
+						mat.metallic_texture = orm
+						mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+						mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 					if painted.normal_texture:
 						mat.normal_enabled = true
 						mat.normal_texture = painted.normal_texture
 				else:
-					mat.albedo_color = Color(0.13, 0.14, 0.125)
-					mat.roughness = 0.88
+					mat.albedo_color = Color(0.16, 0.14, 0.11)
+					mat.roughness = 0.9
 					mat.metallic = 0.0
+				mesh.material_override = null
 				mesh.set_surface_override_material(i, mat)
 	for child in node.get_children():
 		_finish_airframe(child)

@@ -79,10 +79,8 @@ func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String, foo
 		panel.custom_minimum_size = Vector2(248, 0)
 		panel.position = Vector2(14, 12)
 		title.text = "КАБИНА"
-		var speed := "—" if not aircraft.battery_on else "%d км/ч" % int(aircraft.airspeed_kmh())
-		var alt := "—" if not aircraft.battery_on else "%d м" % int(aircraft.altitude_m())
-		body.text = "%s   %s   тяга %d%%" % [speed, alt, int(aircraft.throttle * 100.0)]
-		hint.text = prompt if prompt != "" else "Смотреть на тумблер, тягу или штурвал. X — встать"
+		body.text = prompt if prompt != "" else "Смотреть на тумблер, тягу или штурвал"
+		hint.text = "X — встать, когда самолёт стоит"
 	else:
 		panel.position = Vector2(24, 22)
 		panel.custom_minimum_size = Vector2(268, 0)

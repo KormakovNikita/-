@@ -1,8 +1,8 @@
 class_name CabinPanel
 extends Node
 
-const NEEDLE_ZERO := -120.0
-const NEEDLE_SWEEP := 240.0
+const NEEDLE_ZERO := 120.0
+const NEEDLE_SWEEP := -240.0
 
 var aircraft: GreyboxAircraft
 var root: Node3D
@@ -86,10 +86,15 @@ func update_panel(delta: float) -> void:
 	if _attitude:
 		var pitch := aircraft.rotation.x if lit else 0.0
 		var roll := aircraft.rotation.z if lit else 0.0
-		_attitude.rotation.z = roll
-		_attitude.position.y = clampf(pitch, -0.45, 0.45) * 0.05
+		_attitude.rotation.z = -roll
+		_attitude.position.y = -clampf(pitch, -0.45, 0.45) * 0.05
 	if _compass:
 		_compass.rotation.z = -aircraft.rotation.y if lit else 0.0
+	var face_tint := Color(0.96, 0.84, 0.58) if lit else Color(0.55, 0.52, 0.46)
+	for face in _faces:
+		var face_mat := face.material_override as StandardMaterial3D
+		if face_mat:
+			face_mat.albedo_color = face_tint
 	if _yoke:
 		_yoke.rotation.z = lerpf(_yoke.rotation.z, -aircraft.roll_input * 0.7, 1.0 - exp(-delta * 8.0))
 		_yoke.rotation.x = lerpf(_yoke.rotation.x, deg_to_rad(-18.0) + aircraft.pitch_input * 0.18, 1.0 - exp(-delta * 8.0))
@@ -102,9 +107,9 @@ func update_panel(delta: float) -> void:
 	if _brake:
 		_brake.rotation.x = 0.5 if aircraft.brake_on or aircraft.parking_brake else -0.2
 	if _pedal_left:
-		_pedal_left.position.z = -0.02 - aircraft.yaw_input * 0.03
+		_pedal_left.position.z = -0.02 + aircraft.yaw_input * 0.03
 	if _pedal_right:
-		_pedal_right.position.z = -0.02 + aircraft.yaw_input * 0.03
+		_pedal_right.position.z = -0.02 - aircraft.yaw_input * 0.03
 	_set_lamp(_lamps.get("bus"), lit, Color(0.2, 0.9, 0.35))
 	_set_lamp(_lamps.get("engine"), lit and aircraft.engine_on, Color(0.95, 0.7, 0.2))
 	_set_lamp(_lamps.get("fuel"), lit and aircraft.fuel_liters < 15.0, Color(0.95, 0.2, 0.12))
