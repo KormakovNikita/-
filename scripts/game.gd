@@ -22,7 +22,9 @@ var world_ready := false
 var _loading_layer: CanvasLayer
 var _loading_status: Label
 var _shake_t := 0.0
-const COCKPIT_BASE := Vector3(-0.22, 1.86, 0.58)
+const COCKPIT_BASE := Vector3(-0.24, 1.84, 0.46)
+const PilotHandsScript := preload("res://scripts/pilot_hands.gd")
+var pilot_hands: Node3D
 
 func _ready() -> void:
 	_ensure_inputs()
@@ -76,6 +78,7 @@ func _setup_world() -> void:
 	await get_tree().process_frame
 	_spawn_actors()
 	_spawn_repair_route()
+	_clay_scene(self)
 	hud = HudScript.new()
 	add_child(hud)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -169,7 +172,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		cockpit_camera.rotate_x(-event.relative.y * 0.0022)
 		cockpit_camera.rotation.x = clampf(cockpit_camera.rotation.x, deg_to_rad(-55.0), deg_to_rad(40.0))
 		cockpit_camera.rotation.y = clampf(cockpit_camera.rotation.y, deg_to_rad(-110.0), deg_to_rad(110.0))
-		cockpit_camera.rotation.z = aircraft.rotation.z * 0.30
+		cockpit_camera.rotation.z = 0.0
 
 func _process(delta: float) -> void:
 	if not world_ready:
@@ -205,15 +208,21 @@ func _process(delta: float) -> void:
 		_shake_t += delta
 		var shake := Vector3.ZERO
 		if aircraft.engine_on:
-			var amp := 0.0035 + aircraft.throttle * 0.007
-			shake = Vector3(sin(_shake_t * 37.0), sin(_shake_t * 29.0), sin(_shake_t * 23.0) * 0.4) * amp
+			var amp := 0.012 + aircraft.throttle * 0.028
+			if aircraft.airborne:
+				amp += 0.014 + absf(aircraft.roll_rate) * 0.030 + absf(aircraft.pitch_rate) * 0.016
+			shake = Vector3(sin(_shake_t * 41.0), sin(_shake_t * 31.0), sin(_shake_t * 23.0) * 0.45) * amp
 		if not aircraft.airborne and aircraft.speed > 3.0:
-			shake.y += sin(_shake_t * 21.0) * minf(aircraft.speed * 0.00035, 0.008)
+			shake.y += sin(_shake_t * 24.0) * minf(aircraft.speed * 0.0007, 0.018)
 		if film_mode:
 			cockpit_camera.position = COCKPIT_BASE
 		else:
 			cockpit_camera.position = COCKPIT_BASE + shake
-		cockpit_camera.rotation.z = aircraft.rotation.z * 0.30
+		cockpit_camera.rotation.z = 0.0
+		if aircraft.airborne:
+			cockpit_camera.fov = 96.0 + clampf(aircraft.speed * 0.11, 0.0, 8.5)
+		else:
+			cockpit_camera.fov = 96.0
 	_update_hud()
 
 func _enter_cockpit() -> void:
@@ -226,12 +235,14 @@ func _sit_down() -> void:
 	_set_pilot_cushion_visible(false)
 	_frame_cockpit()
 	cockpit_camera.current = true
+	if pilot_hands:
+		pilot_hands.visible = true
 
 func _frame_cockpit() -> void:
 	cockpit_camera.position = COCKPIT_BASE
-	cockpit_camera.fov = 74
-	cockpit_camera.near = 0.035
-	cockpit_camera.rotation = Vector3(deg_to_rad(-2.0), 0.0, 0.0)
+	cockpit_camera.fov = 96
+	cockpit_camera.near = 0.02
+	cockpit_camera.rotation = Vector3(deg_to_rad(-4.0), 0.0, 0.0)
 
 func _set_pilot_cushion_visible(shown: bool) -> void:
 	if aircraft.cabin == null:
@@ -251,6 +262,8 @@ func _stand_up() -> void:
 	player.camera.rotation = Vector3.ZERO
 	player.set_active(true)
 	player.camera.current = true
+	if pilot_hands:
+		pilot_hands.visible = false
 
 func _update_hud() -> void:
 	var prompt := ""
@@ -270,7 +283,7 @@ func _update_hud() -> void:
 	else:
 		prompt = _look_prompt()
 		if prompt == "" and player.can_sit(aircraft):
-			prompt = "E — сесть в кресло пилота"
+			prompt = "[E]  сесть в кресло пилота"
 		elif prompt == "" and player.inside_cabin(aircraft):
 			prompt = "Подойти к креслу и сесть"
 		elif prompt == "" and player.near_steps(aircraft):
@@ -523,9 +536,9 @@ func _run_cabin_shot() -> void:
 	player.camera.look_at(stair_look, Vector3.UP)
 	await get_tree().create_timer(0.4).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_stairs.png")
-	player.global_position = aircraft.to_global(Vector3(0.02, 1.22, 0.96))
+	player.global_position = aircraft.to_global(Vector3(0.02, 1.20, 0.96))
 	player.set_cabin_view(true)
-	var seat_look := aircraft.to_global(Vector3(-0.18, 1.52, -0.16))
+	var seat_look := aircraft.to_global(Vector3(-0.10, 1.58, -0.22))
 	player.look_at(Vector3(seat_look.x, player.global_position.y, seat_look.z), Vector3.UP)
 	player.camera.look_at(seat_look, Vector3.UP)
 	await get_tree().create_timer(0.3).timeout
@@ -533,29 +546,7 @@ func _run_cabin_shot() -> void:
 	_sit_down()
 	_frame_cockpit()
 	await get_tree().create_timer(0.3).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_panel_off.png")
-	aircraft.toggle_battery()
-	aircraft.throttle = 0.45
-	await get_tree().create_timer(0.3).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_panel_on.png")
-	_frame_cockpit()
-	await get_tree().create_timer(0.2).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/shot_seat.png")
-	cockpit_camera.look_at(aircraft.to_global(Vector3(0.03, 1.40, 0.36)), Vector3.UP)
-	await get_tree().create_timer(0.2).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant.png")
-	cockpit_camera.look_at(aircraft.to_global(Vector3(0.34, 1.50, -0.16)), Vector3.UP)
-	await get_tree().create_timer(0.2).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_switch.png")
-	_frame_cockpit()
-	aircraft.throttle = 0.0
-	await get_tree().create_timer(0.25).timeout
-	cockpit_camera.look_at(aircraft.to_global(Vector3(0.03, 1.40, 0.36)), Vector3.UP)
-	await get_tree().create_timer(0.2).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant_idle.png")
-	aircraft.throttle = 1.0
-	await get_tree().create_timer(0.35).timeout
-	get_viewport().get_texture().get_image().save_png("/tmp/shot_quadrant_full.png")
 	get_tree().quit(0)
 
 func _run_board_check() -> void:
@@ -748,36 +739,36 @@ func _build_world() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.40, 0.41, 0.43)
-	environment.ambient_light_energy = 1.02
-	environment.background_energy_multiplier = 0.72
+	environment.ambient_light_color = Color(0.78, 0.72, 0.80)
+	environment.ambient_light_energy = 0.96
+	environment.background_energy_multiplier = 1.02
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.08
+	environment.tonemap_exposure = 0.98
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.34, 0.35, 0.37)
-	environment.fog_density = 0.00105
-	environment.fog_sky_affect = 0.62
-	environment.fog_aerial_perspective = 0.42
-	environment.fog_height = 72.0
-	environment.fog_height_density = 0.042
+	environment.fog_light_color = Color(0.86, 0.76, 0.74)
+	environment.fog_density = 0.00008
+	environment.fog_sky_affect = 0.08
+	environment.fog_aerial_perspective = 0.18
+	environment.fog_height = 68.0
+	environment.fog_height_density = 0.030
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.12
-	environment.adjustment_saturation = 0.72
+	environment.adjustment_contrast = 0.96
+	environment.adjustment_saturation = 1.08
 	env.environment = environment
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-24, -48, 0)
-	sun.light_energy = 1.16
-	sun.light_color = Color(0.74, 0.75, 0.72)
+	sun.rotation_degrees = Vector3(-28, -38, 0)
+	sun.light_energy = 1.04
+	sun.light_color = Color(1.0, 0.94, 0.88)
 	sun.shadow_enabled = true
-	sun.shadow_blur = 2.8
-	sun.shadow_opacity = 0.58
+	sun.shadow_blur = 2.4
+	sun.shadow_opacity = 0.48
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-18, 132, 0)
-	fill.light_energy = 0.22
-	fill.light_color = Color(0.52, 0.54, 0.50)
+	fill.light_energy = 0.52
+	fill.light_color = Color(0.62, 0.70, 0.84)
 	fill.shadow_enabled = false
 	add_child(fill)
 
@@ -801,12 +792,10 @@ func _build_world() -> void:
 	hangar_floor.position = Vector3(0.0, 80.04, 51.0)
 	var hangar_floor_mat := StandardMaterial3D.new()
 	hangar_floor_mat.albedo_texture = load("res://assets/textures/stylized/ash_concrete.png")
-	hangar_floor_mat.normal_enabled = true
-	hangar_floor_mat.normal_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_1k.jpg")
-	hangar_floor_mat.normal_scale = 0.9
+	hangar_floor_mat.normal_enabled = false
 	hangar_floor_mat.uv1_triplanar = true
 	hangar_floor_mat.uv1_scale = Vector3(0.46, 0.46, 0.46)
-	hangar_floor_mat.albedo_color = Color(0.40, 0.39, 0.36)
+	hangar_floor_mat.albedo_color = Color(0.52, 0.46, 0.40)
 	hangar_floor_mat.roughness = 0.97
 	hangar_floor_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	hangar_floor.material_override = hangar_floor_mat
@@ -815,20 +804,20 @@ func _build_world() -> void:
 
 	var hangar_light := OmniLight3D.new()
 	hangar_light.position = Vector3(0, 86.2, 52)
-	hangar_light.light_energy = 4.4
+	hangar_light.light_energy = 4.2
 	hangar_light.omni_range = 24.0
 	hangar_light.light_color = Color(1.0, 0.72, 0.42)
 	add_child(hangar_light)
 	for lamp_pos in [Vector3(-7.2, 82.6, 60.0), Vector3(-8.2, 82.4, 49.5)]:
 		var bench := OmniLight3D.new()
 		bench.position = lamp_pos
-		bench.light_energy = 1.7
+		bench.light_energy = 2.6
 		bench.omni_range = 7.5
 		bench.light_color = Color(1.0, 0.62, 0.28)
 		add_child(bench)
 	var mouth := OmniLight3D.new()
 	mouth.position = Vector3(0.0, 82.6, 43.5)
-	mouth.light_energy = 2.4
+	mouth.light_energy = 3.8
 	mouth.omni_range = 18.0
 	mouth.light_color = Color(1.0, 0.64, 0.30)
 	add_child(mouth)
@@ -891,9 +880,14 @@ func _spawn_actors() -> void:
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
 	cockpit_camera.position = COCKPIT_BASE
-	cockpit_camera.fov = 74
-	cockpit_camera.near = 0.035
+	cockpit_camera.fov = 96
+	cockpit_camera.near = 0.02
 	aircraft.add_child(cockpit_camera)
+	pilot_hands = PilotHandsScript.new()
+	pilot_hands.name = "PilotHands"
+	pilot_hands.visible = false
+	cockpit_camera.add_child(pilot_hands)
+	pilot_hands.bind(aircraft)
 
 	player = PlayerScript.new()
 	player.name = "Player"
@@ -1640,21 +1634,21 @@ func _restyle_hangar(hangar: Node) -> void:
 		return
 	var metal := StandardMaterial3D.new()
 	metal.albedo_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_diff_1k.jpg")
-	metal.normal_enabled = true
-	metal.normal_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_nor_gl_1k.jpg")
+	metal.normal_enabled = false
 	metal.uv1_triplanar = true
-	metal.albedo_color = Color(0.30, 0.22, 0.17)
+	metal.albedo_color = Color(0.36, 0.24, 0.20)
 	metal.uv1_scale = Vector3(1.6, 1.6, 1.6)
-	metal.metallic = 0.28
-	metal.roughness = 0.84
+	metal.metallic = 0.04
+	metal.roughness = 0.96
+	metal.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	var floor_mat := StandardMaterial3D.new()
 	floor_mat.albedo_texture = load("res://assets/textures/stylized/ash_concrete.png")
-	floor_mat.normal_enabled = true
-	floor_mat.normal_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_1k.jpg")
+	floor_mat.normal_enabled = false
 	floor_mat.uv1_triplanar = true
 	floor_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
-	floor_mat.albedo_color = Color(0.06, 0.05, 0.04)
-	floor_mat.roughness = 0.94
+	floor_mat.albedo_color = Color(0.28, 0.24, 0.22)
+	floor_mat.roughness = 0.97
+	floor_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	_apply_material(hangar, metal, floor_mat)
 	_hide_named_floor(hangar)
 
@@ -2102,11 +2096,11 @@ func _look_prompt() -> String:
 			return "Руки заняты: %s" % player.carried_title
 		return item.prompt()
 	if target is StaticBody3D and (target as StaticBody3D).name == "Generator" and not generator_charged:
-		return "E — крутить генератор и зарядить АКБ"
+		return "[E]  крутить генератор и зарядить АКБ"
 	if player.carried_id in ["wing_kit", "gear_kit", "fuel_kit", "starter_kit", "battery"] and player.global_position.distance_to(aircraft.global_position) < 4.5:
-		return "E — установить на самолёт: %s" % player.carried_title
+		return "[E]  установить на самолёт: %s" % player.carried_title
 	if player.carried_id == "fuel_can" and player.global_position.distance_to(aircraft.global_position) < 4.5:
-		return "E — залить канистру в бак"
+		return "[E]  залить канистру в бак"
 	return ""
 
 func _try_world_interact() -> bool:
@@ -2173,6 +2167,71 @@ func _ensure_inputs() -> void:
 	_bind_key("starter", KEY_B)
 	_bind_key("trim_up", KEY_BRACKETRIGHT)
 	_bind_key("trim_down", KEY_BRACKETLEFT)
+
+func _clay_scene(node: Node) -> void:
+	if node == null:
+		return
+	var skip := String(node.name)
+	if skip in ["PilotHands", "WalkArm", "LeftArm", "RightArm", "LeftWalk", "RightWalk", "HeldProp", "HeldCap", "Aircraft", "CabinInterior"]:
+		return
+	if node is MeshInstance3D:
+		_clay_mesh(node as MeshInstance3D)
+	for child in node.get_children():
+		_clay_scene(child)
+
+func _clay_mesh(mesh: MeshInstance3D) -> void:
+	if mesh.mesh == null:
+		return
+	if mesh.material_override is ShaderMaterial:
+		_clay_shader_material(mesh.material_override as ShaderMaterial)
+		return
+	if mesh.material_override is BaseMaterial3D:
+		mesh.material_override = _clay_material(mesh.material_override as BaseMaterial3D)
+		return
+	for i in mesh.mesh.get_surface_count():
+		var source := mesh.get_active_material(i)
+		if source is ShaderMaterial:
+			_clay_shader_material(source as ShaderMaterial)
+		elif source is BaseMaterial3D:
+			mesh.set_surface_override_material(i, _clay_material(source as BaseMaterial3D))
+
+func _clay_shader_material(mat: ShaderMaterial) -> void:
+	if mat == null or mat.shader == null:
+		return
+	var path := String(mat.shader.resource_path)
+	if path.ends_with("cutout.gdshader"):
+		mat.set_shader_parameter("roughness_value", 0.97)
+		mat.set_shader_parameter("tint", Color(0.46, 0.38, 0.28))
+
+func _clay_material(source: BaseMaterial3D) -> Material:
+	if source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and source.albedo_color.a < 0.95:
+		var glass := source.duplicate() as BaseMaterial3D
+		glass.roughness = maxf(glass.roughness, 0.18)
+		glass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		return glass
+	var clay := ShaderMaterial.new()
+	clay.shader = load("res://shaders/clay.gdshader")
+	var tint := source.albedo_color.lerp(Color(0.58, 0.44, 0.34), 0.28)
+	clay.set_shader_parameter("albedo_tint", tint)
+	clay.set_shader_parameter("clay_mix", 0.86)
+	if source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		clay.set_shader_parameter("use_alpha", 1.0)
+		clay.set_shader_parameter("alpha_cutoff", source.alpha_scissor_threshold if source.alpha_scissor_threshold > 0.0 else 0.38)
+	if source.albedo_texture == null:
+		var flat := StandardMaterial3D.new()
+		flat.albedo_color = Color(0.56, 0.42, 0.32).lerp(tint, 0.35)
+		flat.roughness = 0.97
+		flat.metallic = 0.0
+		flat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		if source.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			flat.transparency = source.transparency
+			flat.alpha_scissor_threshold = source.alpha_scissor_threshold
+			flat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return flat
+	clay.set_shader_parameter("albedo_tex", source.albedo_texture)
+	clay.set_shader_parameter("use_tex", 1.0)
+	clay.set_shader_parameter("uv_scale", Vector2(source.uv1_scale.x, source.uv1_scale.y))
+	return clay
 
 func _bind_key(action: String, keycode: Key) -> void:
 	if not InputMap.has_action(action):

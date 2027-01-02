@@ -1703,8 +1703,12 @@ func _weather(node: Node) -> void:
 					if chroma > 0.08:
 						var soot := Color(0.30, 0.29, 0.27)
 						copy.albedo_color = copy.albedo_color.lerp(soot, 0.46)
-					copy.roughness = maxf(copy.roughness, 0.62)
-					copy.metallic = minf(copy.metallic, 0.55)
+					copy.roughness = maxf(copy.roughness, 0.94)
+					copy.metallic = minf(copy.metallic, 0.04)
+					copy.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+					copy.normal_enabled = false
+					var clay := Color(0.58, 0.48, 0.40)
+					copy.albedo_color = copy.albedo_color.lerp(clay, 0.16)
 					copy.emission_enabled = false
 					copy.emission_energy_multiplier = 0.0
 					mesh.set_surface_override_material(i, copy)
@@ -1765,27 +1769,24 @@ func _structure_material(key: String) -> StandardMaterial3D:
 	mat.uv1_scale = Vector3(0.35, 0.35, 0.35)
 	if "concrete" in key or "floor" in key or "slab" in key or "step" in key:
 		mat.albedo_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_diff_1k.jpg")
-		mat.normal_enabled = true
-		mat.normal_texture = load("res://assets/textures/pbr/concrete_floor_worn_001/concrete_floor_worn_001_nor_gl_1k.jpg")
-		mat.roughness = 0.9
+		mat.albedo_color = Color(0.64, 0.56, 0.48)
+		mat.roughness = 0.97
 	elif "glass" in key or "door" in key:
-		mat.albedo_color = Color(0.08, 0.09, 0.08)
-		mat.roughness = 0.35
-		mat.metallic = 0.1
+		mat.albedo_color = Color(0.10, 0.11, 0.12)
+		mat.roughness = 0.55
+		mat.metallic = 0.0
 	elif "corrugated" in key or "wall" in key or "roof" in key:
 		mat.albedo_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_diff_1k.jpg")
-		mat.normal_enabled = true
-		mat.normal_texture = load("res://assets/textures/pbr/rusty_corrugated_iron/rusty_corrugated_iron_nor_gl_1k.jpg")
-		mat.metallic = 0.42
-		mat.roughness = 0.64
+		mat.albedo_color = Color(0.70, 0.54, 0.44)
+		mat.metallic = 0.02
+		mat.roughness = 0.96
 		mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
 	else:
 		mat.albedo_texture = load("res://assets/textures/pbr/rusty_metal_02/rusty_metal_02_diff_1k.jpg")
-		mat.normal_enabled = true
-		mat.normal_texture = load("res://assets/textures/pbr/rusty_metal_02/rusty_metal_02_nor_gl_1k.jpg")
-		mat.albedo_color = Color(0.62, 0.5, 0.4)
-		mat.metallic = 0.38
-		mat.roughness = 0.7
+		mat.albedo_color = Color(0.68, 0.50, 0.40)
+		mat.metallic = 0.02
+		mat.roughness = 0.96
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	return mat
 
 func _outer_waste() -> void:
