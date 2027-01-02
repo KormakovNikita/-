@@ -32,13 +32,14 @@ const STALL_SPEED := 17.0
 const ROTATE_SPEED := 23.0
 const FUEL_CAPACITY := 80.0
 const MASS := 900.0
-const MAX_SINK := 4.6
+const MAX_SINK := 3.8
 
 var pitch_rate := 0.0
 var roll_rate := 0.0
 var yaw_rate := 0.0
 var pitch_trim := 0.0
-var wind := Vector3(1.15, 0.0, 0.0)
+var wind := Vector3(2.0, 0.0, 0.0)
+var cargo_kg := 0.0
 
 func _ready() -> void:
 	collision_layer = 2
@@ -396,7 +397,7 @@ func _physics_process(delta: float) -> void:
 		roll_rate = 0.0
 
 func _mass() -> float:
-	return MASS + fuel_liters * 1.15
+	return MASS + fuel_liters * 1.15 + cargo_kg
 
 func _rotate_speed() -> float:
 	return ROTATE_SPEED * sqrt(_mass() / (MASS + 46.0))
@@ -437,17 +438,17 @@ func _roll(delta: float) -> void:
 		else:
 			yaw_rate = 0.0
 		var rotate_at := _rotate_speed()
-		if wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.78:
-			var rise := clampf((speed - rotate_at * 0.78) / maxf(rotate_at * 0.22, 0.5), 0.0, 1.0)
+		if wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.90:
+			var rise := clampf((speed - rotate_at * 0.90) / maxf(rotate_at * 0.16, 0.5), 0.0, 1.0)
 			rotation.x = lerpf(rotation.x, deg_to_rad(8.0) * rise, 1.0 - exp(-delta * 4.0))
 		if wing_ok and gear_ok and speed > rotate_at and pitch_input > 0.2:
 			airborne = true
 			departed = true
-			vertical_speed = 2.0
+			vertical_speed = 1.55
 			rotation.x = maxf(rotation.x, deg_to_rad(8.6))
 			floor_snap_length = 0.0
 			velocity.y = vertical_speed
-		elif not (wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.78):
+		elif not (wing_ok and gear_ok and pitch_input > 0.2 and speed > rotate_at * 0.90):
 			rotation.x = lerpf(rotation.x, 0.0, 1.0 - exp(-delta * 3.4))
 			rotation.z = lerpf(rotation.z, 0.0, 1.0 - exp(-delta * 3.4))
 	else:
@@ -460,7 +461,7 @@ func _roll(delta: float) -> void:
 		heading = Vector3(0, 0, -1)
 	heading = heading.normalized()
 	var side := Vector3(-heading.z, 0.0, heading.x)
-	var lateral := velocity.dot(side) * exp(-delta * 5.2)
+	var lateral := velocity.dot(side) * exp(-delta * 2.4)
 	velocity = heading * speed + side * lateral
 	if airborne:
 		velocity.y = vertical_speed
@@ -481,10 +482,10 @@ func _fly(delta: float) -> void:
 	if not wing_ok:
 		cl *= 0.55
 	var q := speed * speed
-	var lift_acc := (q / (ROTATE_SPEED * ROTATE_SPEED)) * (cl / 0.82) * 9.81 * ((MASS + 28.8) / _mass())
+	var lift_acc := (q / (ROTATE_SPEED * ROTATE_SPEED)) * (cl / 0.82) * 9.81 * ((MASS + 46.0) / _mass())
 	var agl := _agl()
 	var ge := pow(clampf(1.0 - agl / 8.0, 0.0, 1.0), 2.0)
-	if not wing_ok or speed < _stall_speed() or (wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5):
+	if not wing_ok or speed < _stall_speed() or (wing_ok and alpha > 0.30 and speed < 28.0 and agl > 2.5):
 		ge = 0.0
 	lift_acc *= 1.0 + ge * 0.12
 	var slip := 0.0
@@ -497,12 +498,12 @@ func _fly(delta: float) -> void:
 	speed = maxf(speed + ((thrust - drag) / _mass() + path_accel) * delta, 0.0)
 	var stall_speed := _stall_speed()
 	var pulled_stall := piloted and pitch_input > 0.9 and agl > 3.0 and (speed < stall_speed + 2.4 or alpha > 0.26)
-	var stalled_now := speed < stall_speed or not wing_ok or (wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5) or pulled_stall
+	var stalled_now := speed < stall_speed or not wing_ok or (wing_ok and alpha > 0.30 and speed < 28.0 and agl > 2.5) or pulled_stall
 	if piloted:
 		var authority := clampf((speed - 12.0) / 9.0, 0.25, 1.0)
 		var pitch_target := pitch_input * 0.27 * authority + pitch_trim
 		if absf(pitch_input) < 0.04:
-			var hold := lerpf(5.0, 0.5, smoothstep(22.0, 34.0, speed))
+			var hold := lerpf(7.4, 1.1, smoothstep(24.0, 34.0, speed))
 			pitch_target = deg_to_rad(hold) * authority + pitch_trim
 		if stalled_now and agl > 4.0:
 			pitch_target = minf(pitch_target, deg_to_rad(-12.0))
@@ -518,17 +519,21 @@ func _fly(delta: float) -> void:
 		var turn := 9.81 * tan(rotation.z) / maxf(speed, 16.0) - yaw_input * 0.22 * authority - slip * 0.35
 		rotate_y(turn * delta)
 		speed = maxf(speed - absf(rotation.z) * 1.8 * delta, 0.0)
-		var climb := (lift_acc - 9.81) * 0.72 - maxf(-rotation.x, 0.0) * 3.2
+		var climb := (lift_acc - 9.81) * 0.58 - maxf(-rotation.x, 0.0) * 3.2
 		climb -= absf(rotation.z) * 1.4
-		if throttle < 0.20:
-			climb -= 3.8
+		if throttle < 0.08:
+			climb -= 2.4
+			if pitch_input < 0.35:
+				climb = minf(climb, -1.35)
+			else:
+				climb = minf(climb, -0.45)
 		if wing_ok and not stalled_now and agl < 6.0 and vertical_speed < 0.0 and pitch_input > 0.05:
 			climb += (6.0 - agl) * 0.22
 		vertical_speed = lerpf(vertical_speed, climb, 1.0 - exp(-delta * 1.5))
 	else:
 		rotation.x = lerpf(rotation.x, deg_to_rad(-6.0), 1.0 - exp(-delta * 0.8))
 		vertical_speed -= 3.4 * delta
-	var aoa_stall := wing_ok and alpha > 0.34 and speed < 24.0 and agl > 2.5
+	var aoa_stall := wing_ok and alpha > 0.30 and speed < 28.0 and agl > 2.5
 	if speed < stall_speed or not wing_ok or aoa_stall or pulled_stall:
 		var stall := clampf((stall_speed - speed) / stall_speed, 0.0, 1.0)
 		if aoa_stall:
@@ -539,7 +544,7 @@ func _fly(delta: float) -> void:
 		rotation.x = lerpf(rotation.x, deg_to_rad(-12.0), 1.0 - exp(-delta * 1.2))
 		var drop := -1.0 if rotation.z <= 0.0 else 1.0
 		rotation.z = lerpf(rotation.z, deg_to_rad(24.0) * stall * drop, 1.0 - exp(-delta * 1.35))
-	vertical_speed = clampf(vertical_speed, -12.0, 6.2)
+	vertical_speed = clampf(vertical_speed, -12.0, 4.6)
 	var forward := -global_transform.basis.z
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	if flat.length() < 0.05:
@@ -560,23 +565,20 @@ func _finish_airframe(node: Node) -> void:
 				if source is BaseMaterial3D and (source as BaseMaterial3D).albedo_texture:
 					var painted := source as BaseMaterial3D
 					mat.albedo_texture = painted.albedo_texture
-					mat.albedo_color = Color(0.30, 0.28, 0.23)
-					mat.roughness = 0.84
-					mat.metallic = 0.22
-					mat.metallic_specular = 0.16
-					var orm := load("res://assets/models/light_aircraft_open_orm.jpg") as Texture2D
-					if orm:
-						mat.roughness_texture = orm
-						mat.metallic_texture = orm
-						mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-						mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+					# ORM green averages ~0.45 and was cutting roughness in half, so the pale skin mirrored the sky.
+					mat.albedo_color = Color(0.20, 0.21, 0.19)
+					mat.roughness = 0.96
+					mat.metallic = 0.02
+					mat.metallic_specular = 0.02
+					mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 					if painted.normal_texture:
 						mat.normal_enabled = true
 						mat.normal_texture = painted.normal_texture
 				else:
-					mat.albedo_color = Color(0.16, 0.14, 0.11)
-					mat.roughness = 0.9
+					mat.albedo_color = Color(0.18, 0.17, 0.15)
+					mat.roughness = 0.94
 					mat.metallic = 0.0
+					mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 				mesh.material_override = null
 				mesh.set_surface_override_material(i, mat)
 	for child in node.get_children():

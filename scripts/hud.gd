@@ -84,6 +84,6 @@ func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String, foo
 	else:
 		panel.position = Vector2(24, 22)
 		panel.custom_minimum_size = Vector2(268, 0)
-		title.text = "СТАРТОВЫЙ СЕКТОР"
+		title.text = "ПЛАТО"
 		body.text = "%s\n%s" % [footer, aircraft.missing_summary()]
 		hint.text = prompt if prompt != "" else "WASD — ходьба, мышь — обзор, E — действие"

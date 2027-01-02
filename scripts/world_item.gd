@@ -78,9 +78,9 @@ func _visual_for(id: String) -> Node3D:
 	var node := packed.instantiate() as Node3D
 	node.scale = Vector3.ONE * scale
 	if id == "mask":
-		node.rotation_degrees = Vector3(8.0, 205.0, -6.0)
-		node.position = Vector3(0.0, 0.62, 0.0)
-		node.scale = Vector3.ONE * 1.15
+		node.rotation_degrees = Vector3(12.0, 198.0, -8.0)
+		node.position = Vector3(0.0, 0.18, 0.0)
+		node.scale = Vector3.ONE * 1.35
 	else:
 		node.position = Vector3(0.0, -0.28, 0.0)
 	return node
