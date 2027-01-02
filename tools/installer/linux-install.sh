@@ -11,6 +11,9 @@ ICON_DIR="${PREFIX}/share/icons/hicolor/512x512/apps"
 
 mkdir -p "$APP_DIR" "$BIN_DIR" "$APP_MENU" "$ICON_DIR"
 install -m 0755 "$ROOT/DEAD_ALTITUDE.x86_64" "$APP_DIR/DEAD_ALTITUDE.x86_64"
+if [[ -f "$ROOT/DEAD_ALTITUDE.pck" ]]; then
+  install -m 0644 "$ROOT/DEAD_ALTITUDE.pck" "$APP_DIR/DEAD_ALTITUDE.pck"
+fi
 if [[ -f "$ROOT/icon.png" ]]; then
   install -m 0644 "$ROOT/icon.png" "$ICON_DIR/dead-altitude.png"
   install -m 0644 "$ROOT/icon.png" "$APP_DIR/icon.png"

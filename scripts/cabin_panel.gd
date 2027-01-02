@@ -113,8 +113,8 @@ func update_panel(delta: float) -> void:
 	_set_lamp(_lamps.get("bus"), lit, Color(0.2, 0.9, 0.35))
 	_set_lamp(_lamps.get("engine"), lit and aircraft.engine_on, Color(0.95, 0.7, 0.2))
 	_set_lamp(_lamps.get("fuel"), lit and aircraft.fuel_liters < 15.0, Color(0.95, 0.2, 0.12))
-	_lamp.light_energy = 0.95 if lit else 0.55
-	_panel_light.light_energy = 1.8 if lit else 0.45
+	_lamp.light_energy = 1.15 if lit else 0.62
+	_panel_light.light_energy = 2.15 if lit else 0.55
 	for face in _faces:
 		var mat := face.material_override as StandardMaterial3D
 		if mat:

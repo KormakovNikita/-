@@ -7,7 +7,7 @@ cd "$ROOT"
 
 GODOT="${GODOT:-godot}"
 TEMPLATES="${HOME}/.local/share/godot/export_templates/4.8.stable"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 
 if ! command -v "$GODOT" >/dev/null 2>&1; then
   echo "godot не найден в PATH" >&2
@@ -27,24 +27,27 @@ echo "== import =="
 echo "== windows =="
 "$GODOT" --headless --path "$ROOT" --export-release "Windows Desktop" "$ROOT/build/windows/DEAD_ALTITUDE.exe"
 test -f build/windows/DEAD_ALTITUDE.exe
+test -f build/windows/DEAD_ALTITUDE.pck
 
 echo "== linux =="
 "$GODOT" --headless --path "$ROOT" --export-release "Linux" "$ROOT/build/linux/DEAD_ALTITUDE.x86_64"
 chmod +x build/linux/DEAD_ALTITUDE.x86_64
 test -f build/linux/DEAD_ALTITUDE.x86_64
+test -f build/linux/DEAD_ALTITUDE.pck
 
 echo "== windows installer =="
 if command -v makensis >/dev/null 2>&1; then
   makensis -V2 "$ROOT/tools/installer/windows.nsi"
 else
   echo "makensis нет, собираю zip вместо Setup.exe"
-  zip -j "dist/DEAD_ALTITUDE-windows-x86_64.zip" build/windows/DEAD_ALTITUDE.exe README.md assets/branding/icon.ico
+  zip -j "dist/DEAD_ALTITUDE-windows-x86_64.zip" build/windows/DEAD_ALTITUDE.exe build/windows/DEAD_ALTITUDE.pck README.md assets/branding/icon.ico
 fi
 
 echo "== linux tarball =="
 STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/DEAD_ALTITUDE"
 cp -a build/linux/DEAD_ALTITUDE.x86_64 "$STAGE/DEAD_ALTITUDE/"
+cp -a build/linux/DEAD_ALTITUDE.pck "$STAGE/DEAD_ALTITUDE/"
 cp -a tools/installer/linux-install.sh "$STAGE/DEAD_ALTITUDE/install.sh"
 chmod +x "$STAGE/DEAD_ALTITUDE/DEAD_ALTITUDE.x86_64" "$STAGE/DEAD_ALTITUDE/install.sh"
 cp -a assets/branding/icon.png README.md "$STAGE/DEAD_ALTITUDE/"

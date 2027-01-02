@@ -18,18 +18,33 @@ var generator_charged := false
 var charge_left := 0.0
 var items: Array[WorldItem] = []
 var _cutout_cache := {}
+var world_ready := false
+var _loading_layer: CanvasLayer
+var _loading_status: Label
+var _shake_t := 0.0
+const COCKPIT_BASE := Vector3(-0.22, 1.86, 0.58)
 
 func _ready() -> void:
 	_ensure_inputs()
-	_build_world()
-	_spawn_actors()
-	_spawn_repair_route()
-	hud = HudScript.new()
-	add_child(hud)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var args := OS.get_cmdline_user_args()
 	smoke_mode = "--smoke" in args
 	demo_mode = "--demo" in args
+	if _is_check_run(args):
+		await _setup_world()
+		_start_checks(args)
+	else:
+		_show_loading("Сборка плато…")
+		await get_tree().process_frame
+		await _setup_world()
+		_hide_loading()
+
+func _is_check_run(args: PackedStringArray) -> bool:
+	for flag in ["--smoke", "--demo", "--board", "--cabinshot", "--worldshot", "--keyshot", "--oneshot", "--tour", "--panel", "--cabinfilm", "--walk", "--prologue"]:
+		if flag in args:
+			return true
+	return false
+
+func _start_checks(args: PackedStringArray) -> void:
 	if "--board" in args:
 		_run_board_check()
 	elif "--cabinshot" in args:
@@ -53,7 +68,72 @@ func _ready() -> void:
 	elif smoke_mode or demo_mode:
 		_run_scripted_flight()
 
+func _setup_world() -> void:
+	_set_loading("Собираю остров…")
+	await get_tree().process_frame
+	await _build_world()
+	_set_loading("Ставлю ангар и борт…")
+	await get_tree().process_frame
+	_spawn_actors()
+	_spawn_repair_route()
+	hud = HudScript.new()
+	add_child(hud)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	world_ready = true
+
+func _show_loading(text: String) -> void:
+	_loading_layer = CanvasLayer.new()
+	_loading_layer.layer = 20
+	add_child(_loading_layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.062, 0.07, 0.066, 1)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading_layer.add_child(bg)
+	var title := Label.new()
+	title.text = "DEAD ALTITUDE"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 42)
+	title.add_theme_color_override("font_color", Color(0.86, 0.72, 0.42))
+	title.set_anchors_preset(Control.PRESET_CENTER)
+	title.offset_left = -280
+	title.offset_right = 280
+	title.offset_top = -48
+	title.offset_bottom = 8
+	_loading_layer.add_child(title)
+	_loading_status = Label.new()
+	_loading_status.text = text
+	_loading_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_status.add_theme_font_size_override("font_size", 18)
+	_loading_status.add_theme_color_override("font_color", Color(0.72, 0.76, 0.7))
+	_loading_status.set_anchors_preset(Control.PRESET_CENTER)
+	_loading_status.offset_left = -320
+	_loading_status.offset_right = 320
+	_loading_status.offset_top = 16
+	_loading_status.offset_bottom = 52
+	_loading_layer.add_child(_loading_status)
+	var hint := Label.new()
+	hint.text = "Первый запуск может занять несколько минут"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color(0.5, 0.54, 0.5))
+	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.offset_top = -48
+	hint.offset_bottom = -16
+	_loading_layer.add_child(hint)
+
+func _set_loading(text: String) -> void:
+	if _loading_status:
+		_loading_status.text = text
+
+func _hide_loading() -> void:
+	if _loading_layer:
+		_loading_layer.queue_free()
+		_loading_layer = null
+		_loading_status = null
+
 func _unhandled_input(event: InputEvent) -> void:
+	if not world_ready:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	if smoke_mode or demo_mode:
@@ -89,9 +169,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		cockpit_camera.rotate_x(-event.relative.y * 0.0022)
 		cockpit_camera.rotation.x = clampf(cockpit_camera.rotation.x, deg_to_rad(-55.0), deg_to_rad(40.0))
 		cockpit_camera.rotation.y = clampf(cockpit_camera.rotation.y, deg_to_rad(-110.0), deg_to_rad(110.0))
-		cockpit_camera.rotation.z = 0.0
+		cockpit_camera.rotation.z = aircraft.rotation.z * 0.30
 
 func _process(delta: float) -> void:
+	if not world_ready:
+		return
 	if charge_left > 0.0:
 		charge_left = maxf(charge_left - delta, 0.0)
 		if charge_left <= 0.0:
@@ -119,6 +201,19 @@ func _process(delta: float) -> void:
 	elif aircraft.panel and not film_mode:
 		aircraft.panel.starter_held = false
 		aircraft.panel.focus = ""
+	if in_cockpit and cockpit_camera:
+		_shake_t += delta
+		var shake := Vector3.ZERO
+		if aircraft.engine_on:
+			var amp := 0.0035 + aircraft.throttle * 0.007
+			shake = Vector3(sin(_shake_t * 37.0), sin(_shake_t * 29.0), sin(_shake_t * 23.0) * 0.4) * amp
+		if not aircraft.airborne and aircraft.speed > 3.0:
+			shake.y += sin(_shake_t * 21.0) * minf(aircraft.speed * 0.00035, 0.008)
+		if film_mode:
+			cockpit_camera.position = COCKPIT_BASE
+		else:
+			cockpit_camera.position = COCKPIT_BASE + shake
+		cockpit_camera.rotation.z = aircraft.rotation.z * 0.30
 	_update_hud()
 
 func _enter_cockpit() -> void:
@@ -133,8 +228,8 @@ func _sit_down() -> void:
 	cockpit_camera.current = true
 
 func _frame_cockpit() -> void:
-	cockpit_camera.position = Vector3(-0.22, 1.86, 0.58)
-	cockpit_camera.fov = 68
+	cockpit_camera.position = COCKPIT_BASE
+	cockpit_camera.fov = 74
 	cockpit_camera.near = 0.035
 	cockpit_camera.rotation = Vector3(deg_to_rad(-2.0), 0.0, 0.0)
 
@@ -164,6 +259,10 @@ func _update_hud() -> void:
 			prompt = aircraft.panel.prompt()
 		if not aircraft.gear_ok:
 			prompt = "Шасси повреждено после грубой посадки"
+		elif prompt == "" and aircraft.airborne:
+			prompt = "S — нос вверх, A/D — крен, Shift — газ"
+		elif prompt == "" and aircraft.engine_on and aircraft.speed > 18.0:
+			prompt = "S — поднять нос на разбеге"
 		elif prompt == "" and aircraft.can_exit():
 			prompt = "Смотреть на тумблер, тягу или штурвал. X — встать"
 		elif prompt == "" and not aircraft.engine_on:
@@ -638,6 +737,7 @@ func _run_scripted_flight() -> void:
 		get_tree().quit(0)
 
 func _build_world() -> void:
+	await get_tree().process_frame
 	var env := WorldEnvironment.new()
 	var environment := Environment.new()
 	var sky := Sky.new()
@@ -649,10 +749,10 @@ func _build_world() -> void:
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.40, 0.41, 0.43)
-	environment.ambient_light_energy = 0.92
-	environment.background_energy_multiplier = 0.64
+	environment.ambient_light_energy = 1.02
+	environment.background_energy_multiplier = 0.72
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.02
+	environment.tonemap_exposure = 1.08
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.34, 0.35, 0.37)
 	environment.fog_density = 0.00105
@@ -661,14 +761,14 @@ func _build_world() -> void:
 	environment.fog_height = 72.0
 	environment.fog_height_density = 0.042
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.04
-	environment.adjustment_saturation = 0.64
+	environment.adjustment_contrast = 1.12
+	environment.adjustment_saturation = 0.72
 	env.environment = environment
 	add_child(env)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-24, -48, 0)
-	sun.light_energy = 1.04
+	sun.light_energy = 1.16
 	sun.light_color = Color(0.74, 0.75, 0.72)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.8
@@ -681,7 +781,10 @@ func _build_world() -> void:
 	fill.shadow_enabled = false
 	add_child(fill)
 
+	_set_loading("Собираю остров…")
+	await get_tree().process_frame
 	_build_island()
+	await get_tree().process_frame
 	_collision_box("HangarBack", Vector3(0, 84.2, 63.5), Vector3(22, 8.4, 0.6))
 	_collision_box("HangarLeft", Vector3(-11, 84.2, 52), Vector3(0.6, 8.4, 24))
 	_collision_box("HangarRight", Vector3(11, 84.2, 52), Vector3(0.6, 8.4, 24))
@@ -703,7 +806,7 @@ func _build_world() -> void:
 	hangar_floor_mat.normal_scale = 0.9
 	hangar_floor_mat.uv1_triplanar = true
 	hangar_floor_mat.uv1_scale = Vector3(0.46, 0.46, 0.46)
-	hangar_floor_mat.albedo_color = Color(0.32, 0.32, 0.30)
+	hangar_floor_mat.albedo_color = Color(0.40, 0.39, 0.36)
 	hangar_floor_mat.roughness = 0.97
 	hangar_floor_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	hangar_floor.material_override = hangar_floor_mat
@@ -712,7 +815,7 @@ func _build_world() -> void:
 
 	var hangar_light := OmniLight3D.new()
 	hangar_light.position = Vector3(0, 86.2, 52)
-	hangar_light.light_energy = 3.4
+	hangar_light.light_energy = 4.4
 	hangar_light.omni_range = 24.0
 	hangar_light.light_color = Color(1.0, 0.72, 0.42)
 	add_child(hangar_light)
@@ -764,10 +867,13 @@ func _build_world() -> void:
 		lamp.light_color = Color(1.0, 0.72, 0.38)
 		add_child(lamp)
 
+	_set_loading("Расставляю руины…")
+	await get_tree().process_frame
 	var dresser := AirfieldScript.new()
 	dresser.host = self
 	dresser.dress()
 	_scatter_scenery()
+	await get_tree().process_frame
 
 	_add_runway_edges()
 	_add_apron()
@@ -784,8 +890,8 @@ func _spawn_actors() -> void:
 
 	cockpit_camera = Camera3D.new()
 	cockpit_camera.name = "CockpitCamera"
-	cockpit_camera.position = Vector3(-0.22, 1.86, 0.58)
-	cockpit_camera.fov = 68
+	cockpit_camera.position = COCKPIT_BASE
+	cockpit_camera.fov = 74
 	cockpit_camera.near = 0.035
 	aircraft.add_child(cockpit_camera)
 
@@ -1642,6 +1748,10 @@ var _file_textures := {}
 func _file_texture(path: String) -> Texture2D:
 	if _file_textures.has(path):
 		return _file_textures[path]
+	var loaded := load(path)
+	if loaded is Texture2D:
+		_file_textures[path] = loaded
+		return loaded
 	var img := Image.new()
 	if img.load(path) != OK:
 		return null
