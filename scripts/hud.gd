@@ -76,11 +76,18 @@ func show_state(in_cockpit: bool, aircraft: GreyboxAircraft, prompt: String, foo
 		elif ring:
 			ring.border_color = Color(0.95, 0.86, 0.62, 0.72)
 	if in_cockpit:
-		panel.custom_minimum_size = Vector2(248, 0)
+		panel.custom_minimum_size = Vector2(220, 0)
 		panel.position = Vector2(14, 12)
 		title.text = "КАБИНА"
-		body.text = prompt if prompt != "" else "Смотреть на тумблер, тягу или штурвал"
-		hint.text = "X — встать, когда самолёт стоит"
+		var flight := "%d км/ч   %d м   %+d м/с   тяга %d%%" % [int(aircraft.airspeed_kmh()), int(aircraft.altitude_m()), int(aircraft.vertical_speed), int(aircraft.throttle * 100.0)]
+		if not aircraft.engine_on:
+			flight += "\nДВИГАТЕЛЬ ВЫКЛ"
+		elif not aircraft.gear_ok:
+			flight += "\nШАССИ ПОВРЕЖДЕНО"
+		if aircraft.airborne and aircraft.speed < 18.0:
+			flight += "\nСВАЛИВАНИЕ"
+		body.text = flight
+		hint.text = prompt if prompt != "" else "S — нос, A/D — крен, Shift — газ"
 	else:
 		panel.position = Vector2(24, 22)
 		panel.custom_minimum_size = Vector2(268, 0)

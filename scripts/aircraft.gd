@@ -69,7 +69,7 @@ func _ready() -> void:
 	cabin_fill.name = "CabinFill"
 	cabin_fill.position = Vector3(-0.05, 2.28, 0.18)
 	cabin_fill.light_color = Color(1.0, 0.9, 0.74)
-	cabin_fill.light_energy = 0.85
+	cabin_fill.light_energy = 1.18
 	cabin_fill.omni_range = 2.6
 	cabin_fill.shadow_enabled = false
 	add_child(cabin_fill)
@@ -503,7 +503,7 @@ func _fly(delta: float) -> void:
 		var authority := clampf((speed - 12.0) / 9.0, 0.25, 1.0)
 		var pitch_target := pitch_input * 0.27 * authority + pitch_trim
 		if absf(pitch_input) < 0.04:
-			var hold := lerpf(7.4, 1.1, smoothstep(24.0, 34.0, speed))
+			var hold := lerpf(5.4, 1.0, smoothstep(24.0, 34.0, speed))
 			pitch_target = deg_to_rad(hold) * authority + pitch_trim
 		if stalled_now and agl > 4.0:
 			pitch_target = minf(pitch_target, deg_to_rad(-12.0))
@@ -512,8 +512,8 @@ func _fly(delta: float) -> void:
 			var drop_sign := -1.0 if rotation.z <= 0.0 else 1.0
 			roll_target = deg_to_rad(22.0) * drop_sign + roll_input * 0.08
 			authority *= 0.28
-		pitch_rate = lerpf(pitch_rate, (pitch_target - rotation.x) * 1.8, 1.0 - exp(-delta * 3.6))
-		roll_rate = lerpf(roll_rate, (roll_target - rotation.z) * 2.2, 1.0 - exp(-delta * 4.4))
+		pitch_rate = lerpf(pitch_rate, (pitch_target - rotation.x) * 1.55, 1.0 - exp(-delta * 3.1))
+		roll_rate = lerpf(roll_rate, (roll_target - rotation.z) * 1.85, 1.0 - exp(-delta * 3.3))
 		rotation.x = clampf(rotation.x + pitch_rate * delta, deg_to_rad(-18.0), deg_to_rad(22.0))
 		rotation.z = clampf(rotation.z + roll_rate * delta, deg_to_rad(-38.0), deg_to_rad(38.0))
 		var turn := 9.81 * tan(rotation.z) / maxf(speed, 16.0) - yaw_input * 0.22 * authority - slip * 0.35

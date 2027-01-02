@@ -4,10 +4,37 @@
 
 Полное ТЗ остаётся исходным дизайн-документом. Рабочие решения прототипа записаны в `docs/`.
 
-## Запуск
+## Установка
+
+Готовые сборки лежат в `dist/` после `tools/export.sh`.
+
+**Windows 64-bit:** запустите `DEAD_ALTITUDE_Setup.exe`. Игра ставится в `Program Files\DEAD ALTITUDE`, ярлык появляется на рабочем столе и в меню «Пуск». Удаление — через «Программы и компоненты».
+
+Первый запуск показывает экран «Сборка плато» и может занять несколько минут. Если Windows пишет, что файл неизвестен, нажмите «Подробнее» → «Выполнить в любом случае». Лог игры: `%APPDATA%\Godot\app_userdata\DEAD ALTITUDE\logs\godot.log`. Диагностика: ярлык «DEAD ALTITUDE (диагностика)» в меню «Пуск». Если обычный ярлык не открывает окно, запустите этот диагностический ярлык или в командной строке: `DEAD_ALTITUDE.exe --rendering-driver opengl3_angle`.
+
+**Linux x86_64:**
+
+```bash
+tar -xzf DEAD_ALTITUDE-linux-x86_64.tar.gz
+cd DEAD_ALTITUDE
+./install.sh
+dead-altitude
+```
+
+Игра ставится в `~/.local/share/dead-altitude`, команда — `dead-altitude`. Удаление: `~/.local/share/dead-altitude/uninstall.sh`.
+
+Нужна видеокарта с OpenGL 3.3 (GL Compatibility). Это прототип, не Steam-релиз.
+
+## Запуск из исходников
 
 ```bash
 godot --path .
+```
+
+Сборка установщиков (Godot 4.8 + export templates + NSIS для Windows):
+
+```bash
+./tools/export.sh
 ```
 
 Проверка без окна:
